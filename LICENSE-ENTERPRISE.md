@@ -92,7 +92,7 @@ that Your Company satisfies **both** of the following thresholds:
    infringes or contributes to infringement of any patent, all patent licenses granted hereunder
    terminate immediately.
 5. **Cure Period for Good-Faith Threshold Growth:** The first time you are notified in writing
-   that Your Company has exceeded the thresholds or violated these terms—or within **32 consecutive
+   that Your Company has exceeded the thresholds—or within **32 consecutive
    calendar days** after Your Company closes a fiscal year or transaction exceeding the thresholds—
    your license continues during that 32-day window while you either transition to a Commercial
    Enterprise License (Option D) or cease use of the `enterprise` feature (reverting to the
@@ -101,6 +101,11 @@ that Your Company satisfies **both** of the following thresholds:
    without any warranty or condition, and CAPH TECH Inc. will not be liable to you or Your Company
    for any damages arising out of these terms or the use or nature of The Software, under any kind
    of legal claim.
+7. **Violations:** The first time you are notified in writing that you have violated any term of
+   Option C other than the thresholds (which condition 5 covers), or done anything with The
+   Software not covered by your license, your license can nonetheless continue if you come into
+   full compliance with these terms, and take practical steps to correct past violations, within
+   32 days of receiving notice. Otherwise, all your licenses under Option C end immediately.
 
 ### Option D — CAPH TECH Commercial Enterprise License (Mid & Large Enterprises / OEM)
 
