@@ -187,11 +187,7 @@ fn aapcs64_routines_are_not_run_natively_on_macos() {
 fn amx_routine_runs_natively_inside_the_sandbox() {
     let (zone, amx) = routine("amx", &[0x0020_1220, 0x8b01_0000, 0x0020_1221, 0xd65f_03c0]); // amx set; add x0, x0, x1; amx clr; ret
     let pol = policy(&[&zone]);
-    let st = tempdir("probe");
-    let p = mukoz(&["probe-silicon", "--policy", pol.to_str().unwrap(), "--store", st.to_str().unwrap()]);
-    let probe = p["data"]["results"].as_array().unwrap_or_else(|| panic!("{p:#}")).iter().find(|r| r["preamble"][0] == "0x00201220").unwrap().clone();
-    if probe["class"] != "accepted" {
-        eprintln!("{}", serde_json::json!({ "skipped": "AMX_UNAVAILABLE", "probe": probe }));
+    if !amx_available(&pol) {
         return;
     }
     let v = check(NATIVE, &amx, &pol, &[]);
@@ -199,4 +195,35 @@ fn amx_routine_runs_natively_inside_the_sandbox() {
     for c in ["arith.add64/sum", "machine.returned", "machine.abi.callee_saved", "effects.no_forbidden"] {
         assert_eq!(claim(&v, c)["evaluation"], "SATISFIED_IN_SCOPE", "{c}");
     }
+}
+
+/// Whether this CPU runs AMX in the sandbox, from the built-in probe-silicon AMX probe; prints a
+/// structured skip reason when it does not.
+fn amx_available(pol: &Path) -> bool {
+    let st = tempdir("probe");
+    let p = mukoz(&["probe-silicon", "--policy", pol.to_str().unwrap(), "--store", st.to_str().unwrap()]);
+    let probe = p["data"]["results"].as_array().unwrap_or_else(|| panic!("{p:#}")).iter().find(|r| r["preamble"][0] == "0x00201220").unwrap().clone();
+    if probe["class"] != "accepted" {
+        eprintln!("{}", serde_json::json!({ "skipped": "AMX_UNAVAILABLE", "probe": probe }));
+    }
+    probe["class"] == "accepted"
+}
+
+/// ① end to end: the emulator's AMX subset and the hardware agree on the outer-product routine, and a
+/// mutant that stores the wrong Z row is rejected by the contract under both executors.
+#[test]
+fn amx_emulation_agrees_with_the_hardware() {
+    let dir = root().join("examples/amx");
+    let pol = policy(&[&dir]);
+    if !amx_available(&pol) {
+        return;
+    }
+    let suite = "examples/amx/suite.diff.aarch64_apple.toml";
+    let v = check(suite, &dir.join("outer16.bin"), &pol, &[]);
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    assert_eq!(v["data"]["assessment"]["scope"]["platform"]["native-routine"]["permitted_by"], "zone:z0");
+    let m = check(suite, &dir.join("outer16_mut_row.bin"), &pol, &[]);
+    assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
+    assert_eq!(claim(&m, "amx.outer16/outer_product")["evaluation"], "VIOLATED");
 }

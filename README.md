@@ -108,7 +108,7 @@ it is not a substitute for review or testing of software you ship.
 | Host | Status |
 |---|---|
 | Linux x86-64 | Tier 1: the acceptance criteria in [docs/09 §9.8](docs/09-implementation-plan.md) pass (`tools/tier1.py`) |
-| macOS arm64 | Built and tested on a developer Mac only (not in CI): emulated, and `native-routine` for AArch64 routines under Seatbelt ([docs/08 §8.4](docs/08-security.md)) <!-- TODO(lead): confirm after WS1 merges --> |
+| macOS arm64 | Built and tested on a developer Mac only (not in CI): emulated, and `native-routine` for AArch64 routines under Seatbelt ([docs/08 §8.4](docs/08-security.md)) (`apple-arm64` targets; verified on one Apple M4 Max) |
 | Linux AArch64, Windows | Not built or tested |
 
 What works on a Linux x86-64 host:

@@ -77,7 +77,7 @@ Details are in chapter 12. The key points:
 
 - The target is `<isa>/raw/<abi>/linux` (starting with `_start`) or `<isa>/elf/<abi>/linux` (static ET_EXEC). At the entry, sp points at argc (same as Linux). Do not `ret` from the entry. End with exit / exit_group.
 - The only usable system calls are read, write, open/openat, close, lseek, and exit/exit_group. Calling any other gives HOLD (`UNSUPPORTED_DURING_RUN`). Calling one not in the contract's `[effects] allow` gives REJECT.
-- Only the paths declared in the Binding's `[files]` can exist. A raw process can use `data_bytes` (default 64 KiB) from `0x10000000` as a writable work area.
+- Only the paths declared in the Binding's `[files]` can exist. A raw process can use `data_bytes` (default 64 KiB) from `0x10000000` (AArch64: `0x80_1000_0000`) as a writable work area.
 - The counterexample's `observed` shows stdout / stderr / exit code / file contents / recent system calls (arguments and return values). Look here and at `why_false` first.
 
 ## 11.7 Building in modules

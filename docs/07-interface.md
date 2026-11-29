@@ -40,7 +40,7 @@
 - `sfi check <file>` (`--profile`: `aarch64-leaf-v1`, the default, or `aarch64-leaf-nopad-v1`, the same without the NOP and BTI padding words). `data`: `path`, `allowed`, `profile`, `policy_digest`, `sha256` (of the file), `words`, `violations` (`offset`, `word` or null, `reason`) and `scope`. Exit status 0 when `allowed`, 1 on any violation, 2 on an I/O error or an unknown profile (`UNSUPPORTED_FEATURE`). The profile is an instruction-subset / closed-control-flow policy, not memory isolation (ADR-28): no write to x18 or x30, direct branch targets inside the code, the last word `B` or `RET`.
 - `sfi export` (`--profile`): `data.policy` is the allowlist table (`rows`: `class`, `mask`, `value`, `gpr_destination_fields`, `branch`) and the rules; `policy_digest` is the sha256 of the compact JSON of `policy` (keys sorted).
 - `optimize <suite.toml> --artifact <seed>` (`--budget`: checks, default 200; `--out`). AArch64 raw routines at entry offset 0 only (`UNSUPPORTED_FEATURE` otherwise). The seed must get ACCEPT_WITHIN_SCOPE (`SEED_NOT_ACCEPTED` otherwise). Each candidate deletes one word and is checked against a scratch store; the winner is then checked against `--store` and written to `--out` only if that check also gives ACCEPT_WITHIN_SCOPE (`OPTIMIZE_NOT_ACCEPTED` otherwise, and nothing is written). `data`: `seed`, `seed_bytes`, `best_bytes`, `best_digest`, `out`, `removed_offsets` (byte offsets in the seed), `checks_used`, `budget`, `completed`, `admission`, `run_id`, `search`.
-- `probe-silicon` (`--spec`, `--policy`): see chapter 05 §5.5. <!-- TODO(lead): probe-silicon output fields -->
+- `probe-silicon` (`--spec`, `--policy`): the spec, permit and output are in chapter 05 §5.5.
 
 **Options:**
 

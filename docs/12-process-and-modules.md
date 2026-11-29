@@ -17,7 +17,7 @@ This chapter defines the mechanism for checking artifacts larger than a single r
 |---|---|
 | Supported | x86-64 (sysv-x86_64) and AArch64 (aapcs64). Both use Linux conventions |
 | ELF | 64-bit, little-endian, ET_EXEC only. PT_INTERP / PT_DYNAMIC give `UNRESOLVED_DEPENDENCY`; ET_DYN (PIE) and PT_TLS give `UNSUPPORTED_FEATURE`; loading stops at load time. Segments are permitted exactly as p_flags R/W/X say |
-| raw | The code is placed at `0x100000`, read-only. As a writable region, `[process] data_bytes` (default 64 KiB, 0 for none) is placed from `0x10000000`, filled with 0 |
+| raw | The code is placed at `0x100000` (AArch64: `0x80_0010_0000`, ADR-26), read-only. As a writable region, `[process] data_bytes` (default 64 KiB, 0 for none) is placed from `0x10000000` (AArch64: `0x80_1000_0000`), filled with 0 |
 | Initial state | Same as Linux: sp → argc, argv[], NULL, envp NULL, auxv AT_NULL. Strings are at the top of the stack. sp is 16-byte aligned. General-purpose registers are 0 |
 | Stack | Default 64 KiB (`[stack] bytes`) |
 
@@ -100,8 +100,8 @@ exports = { load = 0, save = 0x80 }
 "store.load" = "store_load/suite.toml"
 ```
 
-- **Layout:** the i-th module is placed at `0x100000 + i × 0x100000`, read-only and executable (at most 16, each up to 1 MiB).
-- **Import table:** at `0xf0000`, 8 bytes per slot, holding absolute addresses in slot order (read-only, 512 slots). There is no relocation. Calls go through the table:
+- **Layout:** the i-th module is placed at `0x100000 + i × 0x100000` (AArch64: `0x80_0010_0000 + i × 0x100000`, ADR-26), read-only and executable (at most 16, each up to 1 MiB).
+- **Import table:** at `0xf0000` for both ISAs, 8 bytes per slot, holding absolute addresses in slot order (read-only, 512 slots). There is no relocation. Calls go through the table:
   - x86-64: `call qword ptr [0xf0000 + 8*k]` (`ff 14 25 <disp32>`)
   - AArch64: `movz x16, #0xf, lsl #16` → `ldr x16, [x16, #8*k]` → `blr x16`
 - In the Binding, write `link = "link.toml"` and `[entry] kind = "symbol"`, `symbol = "main.start"`. It works for both routines and processes (for a process, raw only).

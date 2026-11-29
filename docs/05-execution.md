@@ -117,9 +117,20 @@ The target code is run on the real CPU in a child process. It is not loaded into
 
 It is used as the counterpart for differential tests against `emulated` (chapter 06 §6.8).
 
-**macOS arm64 (2026-11-29):** `aarch64` routines run natively on `macos-aarch64` in a forked child under Seatbelt, at the shifted aarch64 layout (≥ `0x80_0000_0000`, 16 KiB pages) shared with `emulated` (ADR-26, ADR-27, chapter 08 §8.4). Step 1 is RW mapping, then `mprotect` to RX and an instruction-cache flush; `MAP_JIT` is not used. Verified on the development Mac only; CI runs Linux x86-64 only. <!-- TODO(lead): record what WS1 verified and how often -->
+**macOS arm64 (2026-11-29):** `aarch64` routines run natively on `macos-aarch64` in a forked child under Seatbelt, at the shifted aarch64 layout (≥ `0x80_0000_0000`, 16 KiB pages) shared with `emulated` (ADR-26, ADR-27, chapter 08 §8.4). Step 1 is RW mapping, then `mprotect` to RX and an instruction-cache flush; `MAP_JIT` is not used. Verified on the development Mac only; CI runs Linux x86-64 only. `apple-arm64` targets only. `tests/native_macos.rs` (7 tests: add64 native and differential, four native mutants, a non-terminating routine, fault classification with no crash report written, effects native cannot observe, aapcs64 refused, AMX inside the sandbox) passed on one Apple M4 Max, macOS 27.2.1. A case costs about 5 ms, almost all of it `sandbox_init`.
 
-**`mukoz probe-silicon` (④, 2026-11-29):** runs probe instruction words (a `--spec` file; each probe states the preamble it runs after, because results depend on preceding state, for example AMX `clr` traps alone but works after `set`) in the same isolated child, under the native-routine permit of the Policy. Each probe is classified by how it ended (returned with its register differences, or the signal: SIGILL, SIGSEGV, SIGBUS, timeout). Containment is the sandbox, not static filtering. There is no per-word timing: the 24 MHz timer makes per-word ticks noise. The table is stored in the store as `host/silicon-probe.json`. <!-- TODO(lead): the probe.toml schema and the output fields WS1 implemented -->
+**`mukoz probe-silicon` (④, 2026-11-29):** runs probe instruction words (a `--spec` file; each probe states the preamble it runs after, because results depend on preceding state, for example AMX `clr` traps alone but works after `set`) in the same isolated child, under the native-routine permit of the Policy. Each probe is classified by how it ended (returned with its register differences, or the signal: SIGILL, SIGSEGV, SIGBUS, timeout). Containment is the sandbox, not static filtering. There is no per-word timing: the 24 MHz timer makes per-word ticks noise. The table is stored in the store as `host/silicon-probe.json`.
+
+```toml
+# probe.toml
+schema = "mukoz.silicon-probe/1"
+[[probe]]
+name = "amx clr after set"
+preamble = [0x00201220]              # optional: words run first
+words = [0x00201221]                 # the probed words (not empty)
+```
+
+Without `--spec` a built-in set runs (nop, add, udf, AMX clr after set, svc, `mrs midr_el1`). The permit is checked as for a native-routine artifact of target `aarch64/raw/apple-arm64/none`: a `--spec` file must be inside a trial zone, and the built-in set needs a trial zone for that target; `[[native_allow]]` matches the sha256 of the spec text (or of the built-in set); without a permit nothing runs or is stored (`NATIVE_NOT_PERMITTED`). Registers x0–x29 and d8–d15 start at fixed non-pointer values. The output (`schema`, `host_id`, `cpu`, `target`, `probe_set`, `permitted_by`, `isolation_applied`, `registers_in`, `timing`, `results`: `name`, `preamble`, `words`, `class` = accepted / sigill / sigsegv / sigbus / sigsys / timeout / other, `signal`, `stop`, `reg_diff` for accepted) is stored. Other hosts give `UNSUPPORTED_FEATURE`. On one M4 Max the built-in set gave: nop, add and AMX clr-after-set accepted; udf and `mrs midr_el1` SIGILL; svc SIGSYS.
 
 ### native-process / translated-process
 
