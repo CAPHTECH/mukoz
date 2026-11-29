@@ -1,0 +1,26 @@
+schema = "mukoz.contract/1"
+id = "amx.outer16"
+boundary = "routine"
+modifies = ["out"]
+
+[inputs]
+x = { type = "bytes", max_len = 64 }
+y = { type = "bytes", max_len = 64 }
+
+[state]
+out = { type = "bytes", max_len = 2048 }
+
+[[requires]]
+id = "sizes"
+expr = "len(input.x) == bv64(64) and len(input.y) == bv64(64) and len(before.out) == bv64(2048)"
+
+# Row j of out holds x[i] * y[j] (16-bit lanes, little-endian, wrapping) for i in 0..32.
+[[ensures]]
+id = "outer_product"
+expr = "forall j in bv64(0)..bv64(32): forall i in bv64(0)..bv64(32): u16le(after.out, (j * bv64(32) + i) * bv64(2)) == u16le(input.x, i * bv64(2)) * u16le(input.y, j * bv64(2))"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

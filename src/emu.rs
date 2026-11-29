@@ -960,7 +960,7 @@ impl Executor<'_> {
         // Return breakpoints in use: address -> frames waiting on it.
         let mut ret_breaks: BTreeMap<u64, usize> = BTreeMap::new();
 
-        r.send(&json!({
+        let mut req = json!({
             "op": "run",
             "isa": match isa { Isa::X86_64 => "x86_64", Isa::Aarch64 => "aarch64" },
             "map": map,
@@ -974,7 +974,12 @@ impl Executor<'_> {
             "code": image.code_ranges.iter().map(|(lo, hi)| json!([lo, hi])).collect::<Vec<_>>(),
             "frozen": frozen,
             "breaks": mon_at.keys().collect::<Vec<_>>(),
-        }));
+        });
+        // Apple AMX exists only on the Apple ABI; elsewhere its words stay undefined instructions.
+        if apple {
+            req["amx"] = json!(true);
+        }
+        r.send(&req);
 
         // Answer the machine's events until the run ends.
         let mut stop: Option<Stop> = None;
