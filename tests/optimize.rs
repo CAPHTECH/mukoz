@@ -86,6 +86,24 @@ fn a_seed_that_is_not_accepted_is_refused_without_touching_the_store() {
 }
 
 #[test]
+fn a_winner_not_accepted_against_the_users_store_is_not_written() {
+    // The user's store holds a failed engine qualification for this host and engine: every check against
+    // it is HOLD, while the search (scratch store, qualified afresh) still accepts candidates.
+    let store = tempdir("unqualified");
+    mukoz(&["platform", "qualify", "--isa", "aarch64", "--store", store.to_str().unwrap()]);
+    let rec = store.join("host/qualification-aarch64.json");
+    let mut q: Value = serde_json::from_slice(&std::fs::read(&rec).unwrap()).unwrap();
+    q["passed"] = Value::Bool(false);
+    std::fs::write(&rec, serde_json::to_vec(&q).unwrap()).unwrap();
+    let out = tempdir("not-written").with_extension("bin");
+    let (st, v) = mukoz(&["optimize", SUITE, "--artifact", SEED, "--out", out.to_str().unwrap(), "--store", store.to_str().unwrap()]);
+    assert_eq!(st, 2, "{v:#}");
+    assert_eq!(v["errors"][0]["code"], "OPTIMIZE_NOT_ACCEPTED", "{v:#}");
+    assert!(v["errors"][0]["message"].as_str().unwrap().contains("HOLD"), "{v:#}");
+    assert!(!out.exists(), "--out must stay untouched");
+}
+
+#[test]
 fn only_raw_aarch64_routines_are_optimized() {
     let store = tempdir("x86");
     let (st, v) = mukoz(&["optimize", "examples/add64/suite.x86_64.toml", "--artifact", "fixtures/x86_64/add64.bin", "--store", store.to_str().unwrap()]);

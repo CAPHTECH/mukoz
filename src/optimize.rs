@@ -22,7 +22,8 @@ impl Drop for Scratch {
 /// Greedy like `run::shrink`: try removing one 4-byte word at a time and keep a removal only when the
 /// candidate gets ACCEPT_WITHIN_SCOPE; stop when a full pass removes nothing or `budget` checks are used.
 /// The seed and every candidate are checked against a scratch store, so their counterexamples and
-/// regression cases never reach `store`; only the winner is checked against `store`.
+/// regression cases never reach `store`; only the winner is checked against `store`, and it is written to
+/// `out` only when that check gets ACCEPT_WITHIN_SCOPE (otherwise OPTIMIZE_NOT_ACCEPTED).
 pub fn optimize(suite: &Path, seed: &Path, budget: usize, out: Option<&Path>, store: &Store) -> Result<serde_json::Value> {
     let l = run::load(suite, Some(seed), &[])?;
     let b = &l.binding;
@@ -79,12 +80,21 @@ pub fn optimize(suite: &Path, seed: &Path, budget: usize, out: Option<&Path>, st
         }
     }
     let best = assemble(&kept);
-    let best_path = match out {
-        Some(p) => p.to_path_buf(),
-        None => candidate.clone(),
-    };
-    std::fs::write(&best_path, &best)?;
-    let (data, admission) = run::check(&CheckOpts { policy: None, suite, artifact: Some(&best_path), modules: &[], fail_fast: false, store })?;
+    std::fs::write(&candidate, &best)?;
+    let (data, admission) = run::check(&CheckOpts { policy: None, suite, artifact: Some(&candidate), modules: &[], fail_fast: false, store })?;
+    if admission != Admission::AcceptWithinScope {
+        bail!(
+            "OPTIMIZE_NOT_ACCEPTED: the winner ({} of {} bytes) gets {} against {} (run {}); nothing was written",
+            best.len(),
+            l.artifact.len(),
+            serde_json::to_value(admission)?.as_str().unwrap_or_default(),
+            store.root.display(),
+            data["run_id"].as_str().unwrap_or_default()
+        );
+    }
+    if let Some(p) = out {
+        std::fs::write(p, &best)?;
+    }
     Ok(json!({
         "seed": { "path": seed.display().to_string(), "digest": l.artifact_digest },
         "seed_bytes": l.artifact.len(),
