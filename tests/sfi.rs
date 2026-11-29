@@ -252,8 +252,9 @@ fn cli_exit_status_and_errors() {
     assert_eq!((st, v["errors"][0]["code"].clone()), (2, Value::from("UNSUPPORTED_FEATURE")));
 }
 
-/// Every raw aarch64 routine under examples/ and fixtures/aarch64/, with the ones that genuinely violate
-/// the policy: they call (BL/BLR and restore x30), make a system call, or write x18.
+/// Every raw aarch64 routine under examples/, fixtures/aarch64/ and fixtures/artifact/, with the ones that
+/// genuinely violate the policy: they call (BL/BLR and restore x30), make a system call, write x18, hold UDF
+/// or AMX words, or carry non-AArch64 bytes.
 const ROUTINES: &[(&str, bool)] = &[
     ("fixtures/aarch64/add64.bin", true),
     ("fixtures/aarch64/checked_inc.bin", true),
@@ -279,6 +280,22 @@ const ROUTINES: &[(&str, bool)] = &[
     ("examples/security_checks/aarch64/zero_extend.bin", true),
     ("examples/security_checks/aarch64/syscall.bin", false),
     ("examples/link_sum3/sum3_a64.bin", false),
+    // [[patch]] templates: a patch rewrites only the immediate of ADD/MOVZ/MOVK, so every patched word stays
+    // in the template word's row (a Suite cannot combine sfi_profile with [[patch]]).
+    ("fixtures/artifact/add_k.bin", true),
+    ("fixtures/artifact/add_k_w.bin", true),
+    ("fixtures/artifact/add_k_movk.bin", true),
+    ("fixtures/artifact/dii_lookup.bin", true),
+    ("fixtures/artifact/add64_nop.bin", true),
+    ("fixtures/artifact/slot_add64.bin", true),
+    // The slot host holds a UDF placeholder; the polyglot carries x86-64 bytes after a UDF.
+    ("fixtures/artifact/slot_host.bin", false),
+    ("fixtures/artifact/poly_add64.bin", false),
+    // AMX words (0x00201000..=0x002012df) are not in the table.
+    ("examples/amx/outer16.bin", false),
+    ("examples/amx/outer16_mut_noset.bin", false),
+    ("examples/amx/outer16_mut_oob.bin", false),
+    ("examples/amx/outer16_mut_row.bin", false),
 ];
 
 #[test]
@@ -310,8 +327,12 @@ fn example_routines_are_admitted_unless_they_violate_the_policy() {
                     let binding = toml(&dir.join(t["binding"].as_str().unwrap()));
                     let target = binding["target"].as_str().unwrap();
                     if let (true, Some(a)) = (target.starts_with("aarch64/raw/") && target.ends_with("/none"), t.get("artifact")) {
-                        assert!(listed(dir.join(a["path"].as_str().unwrap())), "{name}");
-                        seen += 1;
+                        for k in ["path", "base"] {
+                            if let Some(p) = a.get(k) {
+                                assert!(listed(dir.join(p.as_str().unwrap())), "{name}: {k}");
+                                seen += 1;
+                            }
+                        }
                     }
                 }
                 Some("mukoz.link/1") if name.contains("aarch64") => {
