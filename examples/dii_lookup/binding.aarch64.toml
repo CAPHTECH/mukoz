@@ -1,0 +1,17 @@
+schema = "mukoz.binding/1"
+id = "lab.dii_lookup@aarch64"
+contract = "lab.dii_lookup"
+target = "aarch64/raw/aapcs64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "input.i"
+
+[results]
+value = "x0"
+
+[completion]
+kind = "return_to_sentinel"

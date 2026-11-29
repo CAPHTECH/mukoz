@@ -1,0 +1,15 @@
+schema = "mukoz.suite/1"
+id = "arith.add_k.aarch64.movk"
+contract = "contract.toml"
+binding = "binding.movk.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/artifact/add_k_movk.bin"
+
+[generate]
+seed = "6"
+random_cases = 256
+
+[generate.vars.k]
+max = "bv64(0xffffff)"
+values = ["1", "7", "42", "0x1234"]

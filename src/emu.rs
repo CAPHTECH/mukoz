@@ -735,7 +735,7 @@ impl Executor<'_> {
         let info = isa_info(isa);
         let apple = self.binding.target.abi == "apple-arm64";
         let darwin = self.binding.target.os == "darwin";
-        let image = self.image;
+        let image = &*crate::patch::image_for(self.image, self.binding, case)?;
         let loc = |a: u64| image.locate(a);
         let mut map: Vec<J> = Vec::new();
         let mut writes: Vec<J> = Vec::new();
