@@ -122,7 +122,8 @@ CAPH TECH Inc. is required if **any** of the following apply:
 Commercial Enterprise subscriptions include production license rights, SLA support, signed audit
 evidence bundles, and optional target/ISA qualification packs.
 
-- **Commercial Licensing Inquiries:** Contact CAPH TECH Inc. via <https://github.com/CAPHTECH>
+- **Licensing Contact and Notices:** Send licensing and commercial inquiries, and any written
+  notice to CAPH TECH Inc. under these terms, to <mailto:info@caph.tech>.
 
 ---
 
