@@ -46,8 +46,32 @@ Registers are named: x86-64 `rax rbx rcx rdx rsi rdi rbp rsp r8`–`r15 rip rfla
 | `code` | Every executed instruction must lie inside one of these ranges. |
 | `frozen` | Registers that must keep these values; a change stops the run. |
 | `breaks` | Addresses at which the emulator reports a `break` event before executing the instruction. |
+| `amx` | Optional, `isa` `aarch64` only. `true` executes Apple AMX words (below); absent or `false`, they are undefined instructions. Any other value, or `true` with `x86_64`, is a `setup_error`. |
 
 A fresh engine instance is created for every `run`; nothing carries over between runs.
+
+### Apple AMX (`amx`)
+
+An AMX word is `0x00201000 | op << 5 | operand`, `op` 0..=22; `operand` names the general
+register holding the operand (x0–x30). The state (X and Y: 8 × 64 bytes each, Z: 64 × 64
+bytes, on/off) starts off in every run. `mukoz-emu-icicle` implements this subset:
+
+| Word | Operand | Effect |
+|---|---|---|
+| `set` `0x00201220`, `clr` `0x00201221` | — | AMX on (X, Y, Z zeroed) / off |
+| `ldx` `ldy` `stx` `sty` (op 0–3) | bits 0–55 address, 56–58 register; bits 59–63 zero | load / store 64 bytes |
+| `ldz` `stz` (op 4, 5) | bits 0–55 address, 56–61 Z row; bits 62–63 zero | load / store 64 bytes |
+| `mac16` (op 14) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row; every other bit zero | matrix mode, 16-bit lanes: `Z[2j + (row & 1)][i] += X[i] * Y[j]` (wrapping) for i, j in 0..32; X and Y lanes are read at the byte offset within the 512-byte X or Y pool, wrapping |
+
+An AMX word executes like any other instruction: it is counted, recorded in `ring` and `visited`,
+checked against `code`, `frozen` and `breaks`, and its memory operand must fall inside `allowed`
+(otherwise stop `access`, `size` 64) and be mapped (otherwise stop `fault`). Any other AMX word
+— any op while AMX is off, a second `set`, op 17 with an operand other than 0 / 1, an op or
+operand bit outside the table, operand register 31 — gives the `interrupt` event `intno` 1
+(undefined instruction). The hardware (an M4 Max) traps with SIGILL for the first three.
+
+`mukoz-emu` (Unicorn) does not implement AMX and ignores the field: AMX words stay undefined
+instructions (`intno` 1).
 
 ## Events during a run
 

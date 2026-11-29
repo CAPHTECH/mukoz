@@ -1,0 +1,32 @@
+schema = "mukoz.binding/1"
+id = "amx.outer16@aarch64-apple"
+contract = "amx.outer16"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(out)"
+x1 = "addr(x)"
+x2 = "addr(y)"
+
+[regions.out]
+size = "len(before.out)"
+init = "before.out"
+access = "w"
+observe_as = "after.out"
+
+[regions.x]
+size = "len(input.x)"
+init = "input.x"
+access = "r"
+
+[regions.y]
+size = "len(input.y)"
+init = "input.y"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

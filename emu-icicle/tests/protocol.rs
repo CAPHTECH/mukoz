@@ -163,6 +163,169 @@ fn a_client_jump_during_a_break_is_followed() {
     p.recv();
 }
 
+/// AArch64 words for the AMX tests.
+fn a64(words: &[u32]) -> String {
+    words.iter().map(|w| hex(&w.to_le_bytes())).collect()
+}
+
+/// `mov x<rd>, #v` (movz + movk).
+fn mov64(rd: u32, v: u64) -> Vec<u32> {
+    let mut out = vec![0xd280_0000 | ((v & 0xffff) as u32) << 5 | rd];
+    for hw in 1..4 {
+        let h = (v >> (16 * hw)) & 0xffff;
+        if h != 0 {
+            out.push(0xf280_0000 | hw << 21 | (h as u32) << 5 | rd);
+        }
+    }
+    out
+}
+
+/// AMX `op` with its operand in x2 = `v`.
+fn amx(op: u32, v: u64) -> Vec<u32> {
+    let mut out = mov64(2, v);
+    out.push(0x0020_1000 | op << 5 | 2);
+    out
+}
+
+const AMX_SET: u32 = 0x0020_1220;
+const AMX_CLR: u32 = 0x0020_1221;
+const A64_RET: u32 = 0xd65f_03c0;
+const AMX_IN: u64 = 0x200000;
+const AMX_OUT: u64 = 0x201000;
+
+/// Run `words` (AArch64) at 0x100000: data at AMX_IN (1 KiB, read-only), AMX_OUT (256 bytes,
+/// read-write); `amx` is the run request's field (absent if None). Every event is answered with
+/// `stop` and collected. Returns (events, end, AMX_OUT bytes).
+fn run_a64(p: &mut P, words: &[u32], amx: Option<Value>, input: &[u8]) -> (Vec<Value>, Value, String) {
+    let sentinel = 0x0dea_d000u64;
+    let mut req = json!({
+        "op": "run", "isa": "aarch64",
+        "map": [{ "addr": 0x100000, "size": 0x1000, "perm": "rwx" }, { "addr": AMX_IN, "size": 0x2000, "perm": "rw" }, { "addr": 0x7ffe0000u64, "size": 0x10000, "perm": "rw" }],
+        "write": [{ "addr": 0x100000, "hex": a64(words) }, { "addr": AMX_IN, "hex": hex(input) }],
+        "regs": [["sp", 0x7ffeff00u64], ["x30", sentinel]],
+        "entry": 0x100000, "until": sentinel, "insn_limit": 10000, "timeout_ms": 1000,
+        "allowed": [[0x100000, 0x101000, 1, 0], [AMX_IN, AMX_IN + 0x400, 1, 0], [AMX_OUT, AMX_OUT + 0x100, 1, 1]],
+        "code": [[0x100000, 0x101000]],
+        "breaks": []
+    });
+    if let Some(a) = amx {
+        req["amx"] = a;
+    }
+    p.send(req);
+    let mut evs = Vec::new();
+    loop {
+        let ev = p.recv();
+        if ev["event"] == "end" {
+            p.send(json!({ "op": "mem_read", "addr": AMX_OUT, "len": 0x100 }));
+            let out = p.recv()["hex"].as_str().unwrap().to_string();
+            p.send(json!({ "op": "done" }));
+            p.recv();
+            return (evs, ev, out);
+        }
+        assert_ne!(ev["event"], "setup_error", "{ev}");
+        evs.push(ev);
+        p.send(json!({ "op": "stop" }));
+    }
+}
+
+/// set; ldx X0 <- [AMX_IN]; stx X0 -> [AMX_OUT]; clr; ret
+fn amx_copy() -> Vec<u32> {
+    [vec![AMX_SET], amx(0, AMX_IN), amx(2, AMX_OUT), vec![AMX_CLR, A64_RET]].concat()
+}
+
+#[test]
+fn amx_words_are_undefined_without_the_opt_in() {
+    let mut p = start();
+    let input: Vec<u8> = (0..64).collect();
+    for amx in [None, Some(json!(false))] {
+        let (evs, end, _) = run_a64(&mut p, &amx_copy(), amx, &input);
+        assert_eq!(evs, [json!({ "event": "interrupt", "intno": 1, "pc": 0x100000 })], "{end}");
+        assert_eq!(end["count"], 0, "{end}");
+        assert_eq!(end["visited"], json!([]));
+    }
+}
+
+#[test]
+fn amx_loads_and_stores_with_the_opt_in() {
+    let mut p = start();
+    let input: Vec<u8> = (0..64).map(|i| i * 3 + 1).collect();
+    let words = amx_copy();
+    let (evs, end, out) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty() && end["stop"].is_null() && end["error"].is_null(), "{evs:?} {end}");
+    assert_eq!(end["pc"], 0x0dea_d000u64);
+    assert_eq!(&out[..128], hex(&input));
+    // Every AMX word is counted and recorded like any other instruction.
+    assert_eq!(end["count"], words.len());
+    let all: Vec<Value> = (0..words.len() as u64).map(|i| json!([0x100000 + 4 * i, 4])).collect();
+    assert_eq!(end["visited"], json!(all));
+    assert_eq!(end["ring"], json!(all));
+}
+
+#[test]
+fn amx_mac16_matches_the_hardware() {
+    // X and Y pools from fixed patterns; mac16 with X offset 37, Y offset 500 (wrapping), Z row 3,
+    // then X offset 1, Y offset 2, Z row 0; store Z rows 1, 3, 0, 2. `expect` was recorded on an
+    // Apple M4 Max running the same AMX sequence.
+    let mut p = start();
+    let input: Vec<u8> = (0..512u32).map(|k| (k * 7 + 3) as u8).chain((0..512u32).map(|k| (k * 13 + 5) as u8)).collect();
+    let mut words = vec![AMX_SET];
+    for i in 0..8u64 {
+        words.extend(amx(0, (AMX_IN + 64 * i) | i << 56));
+        words.extend(amx(1, (AMX_IN + 512 + 64 * i) | i << 56));
+    }
+    words.extend(amx(14, 3 << 20 | 37 << 10 | 500));
+    words.extend(amx(14, 1 << 10 | 2));
+    for (k, row) in [1u64, 3, 0, 2].iter().enumerate() {
+        words.extend(amx(5, (AMX_OUT + 64 * k as u64) | row << 56));
+    }
+    words.extend([AMX_CLR, A64_RET]);
+    let (evs, end, out) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty() && end["stop"].is_null() && end["error"].is_null(), "{evs:?} {end}");
+    let expect = "761b3453f28ab0c26efa2c32ea69a8a166d92411e248a0805eb81cf0da27985f569714cfd29d90d54e0d0c45ca7c88b446ec0424c25b80933ecbfc02ba3a7872120a3c1b662c903dba4ee45f0e71388262938ca4b6b5e0c60ad834e95efa880bb21cdc2d06bc30cd5ade84efae00d81102232c3456458056aa67d478fe89289b36c8e8e39aff4c1bfe36b052626e148ac6a578c12adddcf88e144030f24ba4675683089fba9b6cb71ed3d0ee820a3426e641985d4a79fc94aeb060cc12e8c4033a87587c76719466b25bd050ee450c3b2a304825661a840fa204c0f9deeefce31ad938ce568a747f9274b069ce5eec530a49283e46336428821da012be07dcfc";
+    assert_eq!(out, expect);
+}
+
+#[test]
+fn amx_traps_like_the_hardware_and_checks_memory_operands() {
+    let mut p = start();
+    let input = [0u8; 64];
+    let trap = |pc: u64| vec![json!({ "event": "interrupt", "intno": 1, "pc": pc })];
+    // An op while AMX is off, a second set, clr while off, op 17 with operand 2, and an operand
+    // bit this subset does not implement (the ldx "pair" bit 62): the undefined-instruction event.
+    let ldx = amx(0, AMX_IN);
+    let ldx_at = 0x100000 + 4 * (ldx.len() as u64 - 1);
+    let ldx_pair = amx(0, AMX_IN | 1 << 62);
+    for (words, pc) in [
+        ([ldx.clone(), vec![A64_RET]].concat(), ldx_at),
+        (vec![AMX_SET, AMX_SET, A64_RET], 0x100004),
+        (vec![AMX_CLR, A64_RET], 0x100000),
+        (vec![0x0020_1222, A64_RET], 0x100000),
+        ([vec![AMX_SET], ldx_pair.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * ldx_pair.len() as u64),
+    ] {
+        let (evs, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
+        assert_eq!(evs, trap(pc), "{end}");
+    }
+    // A memory operand outside `allowed`: the same access stop as any other load or store.
+    let words = [vec![AMX_SET], amx(0, AMX_IN + 0x3f0), vec![AMX_CLR, A64_RET]].concat();
+    let (evs, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty(), "{evs:?}");
+    let at = 0x100000 + 4 * (words.len() as u64 - 3);
+    assert_eq!(end["stop"], json!({ "kind": "access", "write": false, "addr": AMX_IN + 0x3f0, "size": 64, "pc": at }));
+    let words = [vec![AMX_SET], amx(2, AMX_IN), vec![AMX_CLR, A64_RET]].concat(); // stx into read-only data
+    let (_, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert_eq!(end["stop"]["kind"], "access", "{end}");
+    assert_eq!(end["stop"]["write"], true);
+}
+
+#[test]
+fn amx_needs_a_boolean_and_aarch64() {
+    let mut p = start();
+    for (isa, amx) in [("aarch64", json!(1)), ("x86_64", json!(true))] {
+        p.send(json!({ "op": "run", "isa": isa, "amx": amx, "entry": 0, "until": 0, "insn_limit": 1, "timeout_ms": 1 }));
+        assert_eq!(p.recv()["event"], "setup_error");
+    }
+}
+
 #[test]
 fn an_undecodable_instruction_and_leaving_the_code_stop_the_run() {
     let mut p = start();

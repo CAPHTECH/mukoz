@@ -208,6 +208,142 @@ fn halt(cpu: &mut Cpu) {
     cpu.exception = Exception::new(ExceptionCode::Environment, HALT);
 }
 
+/// What `enter` decided about the instruction about to execute.
+enum Enter {
+    Go,
+    Halt,
+    /// The client moved the pc during a break event.
+    Redirect,
+}
+
+/// Before the instruction at `addr` (`len` bytes) executes: until, code ranges, frozen
+/// registers, budget, time, then count, ring, visited and breakpoints.
+fn enter(cpu: &mut Cpu, s: &mut State, regs: &Regs, addr: u64, len: u32) -> Enter {
+    if s.stop.is_some() || addr == s.until {
+        return Enter::Halt;
+    }
+    if !s.code.iter().any(|(lo, hi)| addr >= *lo && addr + len as u64 <= *hi) {
+        let from = s.last_pc();
+        s.set_stop(json!({ "kind": "left_code", "from": from, "target": addr }));
+        return Enter::Halt;
+    }
+    for i in 0..s.frozen.len() {
+        let (name, v0) = (s.frozen[i].0.clone(), s.frozen[i].1);
+        if regs.read(cpu, &name).unwrap_or(v0) != v0 {
+            let pc = s.last_pc();
+            s.set_stop(json!({ "kind": "frozen", "name": name, "pc": pc }));
+            return Enter::Halt;
+        }
+    }
+    if s.count >= s.insn_limit || s.timed_out() {
+        return Enter::Halt;
+    }
+    s.count += 1;
+    s.visited.insert((addr, len));
+    if s.ring.len() == RING {
+        s.ring.pop_front();
+    }
+    s.ring.push_back((addr, len));
+    if s.breaks.contains(&addr) {
+        let sp = cpu.read_reg(regs.sp);
+        if !event(cpu, s, regs, json!({ "event": "break", "pc": addr, "sp": sp })) {
+            return Enter::Halt;
+        } else if cpu.read_pc() != addr {
+            return Enter::Redirect;
+        }
+    }
+    Enter::Go
+}
+
+/// Apple AMX words: `0x00201000 | op << 5 | operand`, op 0..=22 (validated on an M4 Max).
+const AMX_WORDS: std::ops::RangeInclusive<u32> = 0x0020_1000..=0x0020_12df;
+
+/// The Apple AMX state of one run (enabled by the run request's `amx`): X and Y are 8 registers
+/// of 64 bytes each, held as one 512-byte pool because compute operands index them by byte
+/// offset; Z is 64 rows of 64 bytes.
+struct Amx {
+    on: bool,
+    x: [u8; 512],
+    y: [u8; 512],
+    z: [u8; 4096],
+}
+
+/// What an AMX word did.
+enum AmxDone {
+    Executed,
+    /// The hardware traps (AMX off, a second `set`) or this subset does not implement the
+    /// word: the same `interrupt` event as any undefined instruction.
+    Undefined,
+    /// A memory operand outside `allowed` or unmapped: the stop is recorded.
+    Stopped,
+}
+
+impl Amx {
+    fn new() -> Amx {
+        Amx { on: false, x: [0; 512], y: [0; 512], z: [0; 4096] }
+    }
+
+    /// Executes `w` at `pc`: `set` (op 17 operand 0, zeroes X, Y and Z), `clr` (operand 1), `ldx ldy stx sty ldz stz`
+    /// (op 0..=5) with a 56-bit address and a register / row index and every other operand bit
+    /// zero, and `mac16` (op 14) in matrix mode with 16-bit X, Y and Z, X/Y byte offsets and
+    /// the Z row, every other operand bit zero. Memory operands go through `allowed` like any
+    /// other data access.
+    fn exec(&mut self, cpu: &mut Cpu, s: &mut State, regs: &Regs, pc: u64, w: u32) -> AmxDone {
+        let (op, rn) = ((w >> 5) & 31, w & 31);
+        if op == 17 {
+            match (rn, self.on) {
+                (0, false) => *self = Amx { on: true, ..Amx::new() },
+                (1, true) => self.on = false,
+                _ => return AmxDone::Undefined,
+            }
+            return AmxDone::Executed;
+        }
+        if !self.on || rn == 31 {
+            return AmxDone::Undefined;
+        }
+        let v = regs.read(cpu, &format!("x{rn}")).unwrap_or(0);
+        match op {
+            0..=5 => {
+                let (pool, idx_bits): (&mut [u8], u32) = match op {
+                    0 | 2 => (&mut self.x, 3),
+                    1 | 3 => (&mut self.y, 3),
+                    _ => (&mut self.z, 6),
+                };
+                if v >> (56 + idx_bits) != 0 {
+                    return AmxDone::Undefined;
+                }
+                let (addr, idx, write) = (v & ((1 << 56) - 1), (v >> 56) as usize, matches!(op, 2 | 3 | 5));
+                let reg = &mut pool[idx * 64..idx * 64 + 64];
+                s.last_access = Some((addr, 64, write, pc));
+                if !allowed_ok(&s.allowed, addr, 64, write) {
+                    s.set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": 64, "pc": pc }));
+                    return AmxDone::Stopped;
+                }
+                let r = if write { cpu.mem.write_bytes(addr, reg, perm::WRITE) } else { cpu.mem.read_bytes(addr, reg, perm::READ) };
+                if r.is_err() {
+                    s.set_stop(json!({ "kind": "fault", "write": write, "addr": addr, "size": 64, "pc": pc }));
+                    return AmxDone::Stopped;
+                }
+            }
+            14 if v & !(0x1ff | 0x1ff << 10 | 0x3f << 20) == 0 => {
+                let (yoff, xoff, zrow) = ((v & 0x1ff) as usize, (v >> 10 & 0x1ff) as usize, (v >> 20 & 0x3f) as usize);
+                let lane = |pool: &[u8; 512], off: usize, i: usize| i16::from_le_bytes([pool[(off + 2 * i) % 512], pool[(off + 2 * i + 1) % 512]]);
+                for j in 0..32 {
+                    let yv = lane(&self.y, yoff, j);
+                    let row = (j * 2 + (zrow & 1)) * 64;
+                    for i in 0..32 {
+                        let z = &mut self.z[row + 2 * i..row + 2 * i + 2];
+                        let acc = i16::from_le_bytes([z[0], z[1]]).wrapping_add(lane(&self.x, xoff, i).wrapping_mul(yv));
+                        z.copy_from_slice(&acc.to_le_bytes());
+                    }
+                }
+            }
+            _ => return AmxDone::Undefined,
+        }
+        AmxDone::Executed
+    }
+}
+
 /// Answer machine operations until the client says `continue` (true) or `stop` (false).
 /// Outside an event (after the run) `done` ends the conversation and returns true.
 fn serve(cpu: &mut Cpu, st: &mut State, regs: &Regs, in_event: bool) -> bool {
@@ -397,39 +533,11 @@ fn build(isa: Isa, processors: &std::path::Path, st: &Rc<RefCell<State>>) -> Res
         let regs = regs.clone();
         vm.cpu.add_hook(move |cpu: &mut Cpu, addr: u64| {
             let mut s = st.borrow_mut();
-            if s.stop.is_some() || addr == s.until {
-                return halt(cpu);
-            }
             let len = s.lens.get(&addr).copied().unwrap_or(1);
-            if !s.code.iter().any(|(lo, hi)| addr >= *lo && addr + len as u64 <= *hi) {
-                let from = s.last_pc();
-                s.set_stop(json!({ "kind": "left_code", "from": from, "target": addr }));
-                return halt(cpu);
-            }
-            for i in 0..s.frozen.len() {
-                let (name, v0) = (s.frozen[i].0.clone(), s.frozen[i].1);
-                if regs.read(cpu, &name).unwrap_or(v0) != v0 {
-                    let pc = s.last_pc();
-                    s.set_stop(json!({ "kind": "frozen", "name": name, "pc": pc }));
-                    return halt(cpu);
-                }
-            }
-            if s.count >= s.insn_limit || s.timed_out() {
-                return halt(cpu);
-            }
-            s.count += 1;
-            s.visited.insert((addr, len));
-            if s.ring.len() == RING {
-                s.ring.pop_front();
-            }
-            s.ring.push_back((addr, len));
-            if s.breaks.contains(&addr) {
-                let sp = cpu.read_reg(regs.sp);
-                if !event(cpu, &mut s, &regs, json!({ "event": "break", "pc": addr, "sp": sp })) {
-                    halt(cpu);
-                } else if cpu.read_pc() != addr {
-                    cpu.exception = Exception::new(ExceptionCode::Environment, REDIRECT);
-                }
+            match enter(cpu, &mut s, &regs, addr, len) {
+                Enter::Go => {}
+                Enter::Halt => halt(cpu),
+                Enter::Redirect => cpu.exception = Exception::new(ExceptionCode::Environment, REDIRECT),
             }
         })
     };
@@ -543,6 +651,11 @@ fn a64_sdiv(cpu: &mut Cpu, regs: &Regs, w: u32) {
 fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Result<(), String> {
     let vm = &mut m.vm;
     let regs = m.regs.clone();
+    let mut amx = match spec.get("amx") {
+        None | Some(Value::Bool(false)) => None,
+        Some(Value::Bool(true)) if isa == Isa::Aarch64 => Some(Amx::new()),
+        Some(_) => return Err("amx must be a boolean, and true only with isa aarch64".into()),
+    };
     vm.reset();
     for b in vm.breakpoints() {
         vm.remove_breakpoint(b);
@@ -658,6 +771,25 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
             ExceptionCode::DivisionException => json!({ "event": "interrupt", "intno": 0, "pc": pc }),
             ExceptionCode::InvalidInstruction | ExceptionCode::UnimplementedOp if isa == Isa::Aarch64 => {
                 let w = code_at(cpu, pc).get(..4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+                // icicle does not decode AMX words: with `amx`, execute them here.
+                if let (Some(a), Some(aw)) = (amx.as_mut(), w.filter(|w| AMX_WORDS.contains(w))) {
+                    cpu.block_id = u64::MAX;
+                    cpu.block_offset = 0;
+                    cpu.exception = Exception::none();
+                    match enter(cpu, &mut s, &regs, pc, 4) {
+                        Enter::Halt => break,
+                        Enter::Redirect => continue,
+                        Enter::Go => {}
+                    }
+                    match a.exec(cpu, &mut s, &regs, pc, aw) {
+                        AmxDone::Executed => {
+                            cpu.write_pc(pc + 4);
+                            continue;
+                        }
+                        AmxDone::Stopped => break,
+                        AmxDone::Undefined => {}
+                    }
+                }
                 json!({ "event": "interrupt", "intno": a64_intno(w), "pc": pc })
             }
             ExceptionCode::InvalidInstruction => {
