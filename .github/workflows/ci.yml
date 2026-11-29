@@ -21,6 +21,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build
         run: cargo build --release --locked
+      - name: THIRD_PARTY_NOTICES.txt matches Cargo.lock and the SLEIGH notices
+        run: python3 tools/third_party_notices.py && git diff --exit-code THIRD_PARTY_NOTICES.txt
       - name: Test
         run: cargo test --release --locked
       - name: Tier 1 acceptance criteria
