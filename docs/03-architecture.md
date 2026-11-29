@@ -108,7 +108,7 @@ The real address after ASLR is per-run information and is not used as a persiste
 
 ## 3.6 Signing and distributed artifacts
 
-Before and after signing (Mach-O code signing, PE Authenticode, etc.), the file is a different `ArtifactSnapshot`. Even if `.text` is the same, results for the whole file are not reused. This is because behavior can change if the entry point, load information, data, or dependencies change. Signing is done by the owner outside Mukoz, and the signed file is newly registered.
+Before and after signing (Mach-O code signing, PE Authenticode, etc.), the file is a different `ArtifactSnapshot`. Even if `.text` is the same, results for the whole file are not reused. This is because behavior can change if the entry point, load information, data, or dependencies change. Signing is done by the owner outside Mukoz, and the signed file is newly registered. The same holds for signing a `check` output (chapter 08 §8.8).
 
 ## 3.7 Representation of values
 

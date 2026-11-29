@@ -714,6 +714,11 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
             "scope": {
                 "contract": l.contract.id,
                 "binding": l.binding.id,
+                // The inputs of `subject_context`, so a signed check output names them (docs/08 8.8).
+                "contract_digest": l.contract.digest,
+                "binding_digest": l.binding.digest,
+                "suite_digest": l.suite.digest,
+                "evaluator": EVALUATOR_VERSION,
                 "target": target,
                 "artifact": { "path": l.artifact_path.display().to_string(), "digest": l.artifact_digest, "bytes": l.artifact.len() },
                 "modules": l.image.parts.iter().map(|(n, d)| {

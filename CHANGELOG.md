@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased — 2026-11-29
+
+Binary-native approaches ①–⑩ as revised by the design review (docs/13-design-review.md,
+ADR-26 to ADR-33).
+
+- AArch64 guest layout shifted to ≥ `0x80_0000_0000` with 16 KiB pages for every executor;
+  `native-routine` for AArch64 routines on macOS arm64 in a forked child under Seatbelt
+  (no `MAP_JIT`); verified on a developer Mac only. Addresses in AArch64 diagnostics change.
+- Mukoz is also an rlib: `mukoz::cli` and a narrow `mukoz::api`; no in-process emulator, no C ABI.
+- New commands: `sfi check` / `sfi export` (AArch64 instruction-subset / closed-control-flow
+  policy, profiles `aarch64-leaf-v1` and `aarch64-leaf-nopad-v1`; no memory isolation),
+  `optimize` (deletion-only greedy search with `check` as the oracle), `probe-silicon`
+  (`host/silicon-probe.json`).
+- Suite `[artifact]` load-time checks `max_bytes`, `sfi_profile`, `base` + `slot`; Binding
+  `[[patch]]` per-case instruction-field patching (`aarch64_add_imm12`, `aarch64_movz_movk64`,
+  `aarch64_b_imm26`, `u32_le`, `u64_le`).
+- Opt-in Apple AMX subset in `mukoz-emu-icicle` (run-request field `amx`, sent for
+  `apple-arm64` only).
+- `check` output: `scope` gains `contract_digest`, `binding_digest`, `suite_digest` and
+  `evaluator` (additive). The owner may sign the exact output with `ssh-keygen -Y sign -n
+  mukoz-attestation`; Mukoz has no signing command and no loader (docs/08 §8.8).
+
 ## 0.1.0 — 2026-10-05
 
 First public version. Linux x86-64 host (Tier 1, docs/09 §9.8).
