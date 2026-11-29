@@ -17,7 +17,7 @@ Mukoz は **Open Core + PolyForm マルチライセンス方式** を採用す�
 2. **高度検証・監査パック（Mukoz Enterprise: `--features enterprise`）を中・大企業向けに有償化**:
    - 最新 SIMD/暗号/FP16 SLEIGH 命令拡張、バイト長厳密・命令レベル・コードカバレッジ＆未実行パス（デッドコード/バックドア候補）監査、`fold` 逐次契約・AArch64 NaN 規定準拠 IEEE-754 浮動小数点契約ビルトインを `enterprise/` および `emu-icicle/enterprise/` に物理分離する。
 3. **PolyForm 系ライセンス＋小規模企業特則による明確な線引き**:
-   - **個人・学術・非営利**: `PolyForm-Noncommercial-1.0.0` で**無料**
+   - **個人・学術・非営利・教育機関・公的研究機関・政府機関**（規模・資金源を問わない）: `PolyForm-Noncommercial-1.0.0` で**無料**（PolyForm Noncommercial の「Noncommercial Organizations」条項による。意図した設計）
    - **中・大企業の PoC 評価（32 日未満）**: `LicenseRef-PolyForm-Free-Trial-1.0.0` で**契約不要・無料**
    - **小規模企業（50 名未満 かつ 年商 5 億円 / $5M 未満）**: Small-Business Grant で**本番無料**
    - **中・大企業（50 名以上 または 年商 5 億円 / $5M 以上）の本番・CI 運用**: **有償サブスクリプション**
@@ -99,7 +99,7 @@ flowchart TB
 | **Free Trial / Small Business** | 32 日未満の評価（全企業）、または 50 名未満 かつ 年商 5 億円未満の企業 | Mukoz Enterprise 全機能（セルフサポート） | **¥0** |
 | **Enterprise Standard** | 従業員 50〜499 名 または 年商 5〜100 億円の中堅・成長企業 | Mukoz Enterprise 本番利用権（最大 5 CI パイプライン / 25 開発者）、メール SLA サポート（翌営業日） | **¥1,800,000 / 年**（月換算 15 万円） |
 | **Enterprise Scale** | 従業員 500 名以上 または 年商 100 億円以上の大企業 | 無制限 CI 実行、署名付き監査証跡（SLSA / SBOM 連携）、優先サポート、四半期アップデート保証 | **¥4,800,000〜 / 年**（事業部単位・全社契約は個別見積） |
-| **Safety & Custom ISA Pack**（アドオン / 受託連携） | 車載・半導体・防衛・金融・AI 推論基盤ベンダー | SVE2 / AVX-512 / RISC-V Vector / 独自 NPU 命令 SLEIGH 実装、ISO 26262 / IEC 61508 ツール適格性確認（Tool Qualification）支援 | **¥3,000,000〜 / 年** ＋ 初期導入・カスタム契約設計 PoC（¥2,000,000〜） |
+| **Safety & Custom ISA Pack**（アドオン / 受託連携） | 車載・半導体・防衛産業・金融・AI 推論基盤ベンダー（民間企業。政府機関・公的研究機関そのものは Option A により無償） | SVE2 / AVX-512 / RISC-V Vector / 独自 NPU 命令 SLEIGH 実装、ISO 26262 / IEC 61508 ツール適格性確認（Tool Qualification）支援 | **¥3,000,000〜 / 年** ＋ 初期導入・カスタム契約設計 PoC（¥2,000,000〜） |
 
 ### 推奨 Go-To-Market（収益化ステップ）
 

@@ -39,7 +39,11 @@ eligibility criteria of the grant you select:
 
 For personal projects, academic research, educational institutions, non-profit organizations, and
 other noncommercial purposes, you may use, modify, and distribute The Software under the exact,
-unmodified terms of the **PolyForm Noncommercial License 1.0.0**:
+unmodified terms of the **PolyForm Noncommercial License 1.0.0**. As that license states, use by any
+charitable organization, educational institution, public research organization, public safety or
+health organization, environmental protection organization, or government institution is a
+permitted purpose regardless of its size or source of funding; CAPH TECH Inc. intends this, and the
+thresholds of Options C and D do not apply to such use:
 
 - **SPDX Identifier:** `PolyForm-Noncommercial-1.0.0`
 - **Canonical License Text URL:** <https://polyformproject.org/licenses/noncommercial/1.0.0>
@@ -100,8 +104,8 @@ that Your Company satisfies **both** of the following thresholds:
 
 ### Option D — CAPH TECH Commercial Enterprise License (Mid & Large Enterprises / OEM)
 
-A paid **Mukoz Enterprise Commercial Agreement** from CAPH TECH Inc. is required if **any** of the
-following apply:
+Unless your use qualifies under Option A, a paid **Mukoz Enterprise Commercial Agreement** from
+CAPH TECH Inc. is required if **any** of the following apply:
 
 - Your Company has **50 or more total individuals** (employees + contractors); **OR**
 - Your Company had **¥500,000,000 JPY ($5,000,000 USD) or more** in consolidated annual gross
@@ -124,7 +128,7 @@ evidence bundles, and optional target/ISA qualification packs.
 | 利用形態・組織規模 | 適用ライセンス | 費用 |
 |---|---|---|
 | **Mukoz Community Core**（デフォルトビルド: `enterprise` 機能なし） | `MIT OR Apache-2.0` | **無料（規模不問・商用可）** |
-| **個人・学術研究・非営利利用**（`--features enterprise` 含む） | `PolyForm-Noncommercial-1.0.0` (Option A) | **無料** |
+| **個人・学術研究・非営利団体・教育機関・公的研究機関・政府機関の利用**（規模・資金源を問わない。`--features enterprise` 含む） | `PolyForm-Noncommercial-1.0.0` (Option A) | **無料** |
 | **中・大企業の PoC / 導入評価**（連続 32 日未満） | `LicenseRef-PolyForm-Free-Trial-1.0.0` (Option B) | **無料（契約手続不要）** |
 | **小規模企業の本番利用**（従業員・業務委託 50 名未満 **かつ** 連結年商 5 億円 / $5M 未満） | CAPH TECH Small-Business Grant (Option C) | **無料** |
 | **中・大企業の本番利用**（50 名以上 **または** 年商 5 億円 / $5M 以上）・OEM 再配布 | CAPH TECH Commercial Enterprise License (Option D) | **有償（年間サブスクリプション）** |

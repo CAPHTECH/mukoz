@@ -583,7 +583,8 @@ Each chapter says what is implemented and what is design only.
     your option. Copyright (c) 2026 CAPH TECH Inc.
   - **Mukoz Enterprise** (`enterprise/` and `emu-icicle/enterprise/` — enabled via
     `--features enterprise`) is licensed under [LICENSE-ENTERPRISE.md](LICENSE-ENTERPRISE.md):
-    free for noncommercial/academic use (`PolyForm-Noncommercial-1.0.0`), 32-day enterprise PoC
+    free for noncommercial use, including academic, non-profit, educational, public research and
+    government institutions of any size (`PolyForm-Noncommercial-1.0.0`), 32-day enterprise PoC
     trials (`LicenseRef-PolyForm-Free-Trial-1.0.0`), and small businesses (< 50 workers and < ¥500M JPY /
     $5M USD annual revenue); paid commercial subscription required for mid/large enterprise
     production use. See [MONETIZATION.md](MONETIZATION.md) for architecture and tier details.
