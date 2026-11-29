@@ -18,7 +18,7 @@ Mukoz は **Open Core + PolyForm マルチライセンス方式** を採用す�
    - 最新 SIMD/暗号/FP16 SLEIGH 命令拡張、バイト長厳密・命令レベル・コードカバレッジ＆未実行パス（デッドコード/バックドア候補）監査、`fold` 逐次契約・AArch64 NaN 規定準拠 IEEE-754 浮動小数点契約ビルトインを `enterprise/` および `emu-icicle/enterprise/` に物理分離する。
 3. **PolyForm 系ライセンス＋小規模企業特則による明確な線引き**:
    - **個人・学術・非営利**: `PolyForm-Noncommercial-1.0.0` で**無料**
-   - **中・大企業の PoC 評価（32 日未満）**: `PolyForm-Free-Trial-1.0.0` で**契約不要・無料**
+   - **中・大企業の PoC 評価（32 日未満）**: `LicenseRef-PolyForm-Free-Trial-1.0.0` で**契約不要・無料**
    - **小規模企業（50 名未満 かつ 年商 5 億円 / $5M 未満）**: Small-Business Grant で**本番無料**
    - **中・大企業（50 名以上 または 年商 5 億円 / $5M 以上）の本番・CI 運用**: **有償サブスクリプション**
 
@@ -30,10 +30,10 @@ Mukoz は **Open Core + PolyForm マルチライセンス方式** を採用す�
 
 | 比較軸 | PolyForm 系（採用） | BSL 1.1 / FSL | AGPL-3.0 | 独自プロプライエタリ条文のみ |
 |---|---|---|---|---|
-| **条文の明快さ・法務認知** | 米国 OSS 専門弁護士（Heather Meeker 氏ら）起草、約 400 語の平易な英語、SPDX 登録済 | 認知度は高いが変更日（Change Date）条項が必須 | 認知度は高いが社内 CI 利用に効かない | 顧客法務の全文リーガルチェックで PoC が数ヶ月止まる |
+| **条文の明快さ・法務認知** | 米国 OSS 専門弁護士（Heather Meeker 氏ら）起草、約 400 語の平易な英語、Noncommercial と Small Business は SPDX 登録済（Free Trial は未登録のため `LicenseRef-PolyForm-Free-Trial-1.0.0` と表記） | 認知度は高いが変更日（Change Date）条項が必須 | 認知度は高いが社内 CI 利用に効かない | 顧客法務の全文リーガルチェックで PoC が数ヶ月止まる |
 | **将来の強制 OSS 化リスク** | **なし**（永続的に Enterprise 優位性を維持可能） | **あり**（最大 4 年等で自動的に Apache-2.0 等へ転換される） | 初日から OSS | なし |
 | **大企業 CI 利用への強制力** | **強い**（「使用（Use）」自体に条件がかかるため社内 CI でも有償化が効く） | 強い | **弱い**（ネットワーク提供・再配布しない社内 CI 利用では素通りされる） | 強い |
-| **PoC 導入摩擦** | `PolyForm-Free-Trial-1.0.0` 併用で **32 日間稟議ゼロ評価**が可能 | 評価条項を別途書く必要あり | 社内ポリシーで全面禁止の大企業が多い | NDA・評価契約が毎回必要 |
+| **PoC 導入摩擦** | `LicenseRef-PolyForm-Free-Trial-1.0.0` 併用で **32 日間稟議ゼロ評価**が可能 | 評価条項を別途書く必要あり | 社内ポリシーで全面禁止の大企業が多い | NDA・評価契約が毎回必要 |
 
 ### 2.2 PolyForm を実運用する際の「3 つの落とし穴」と今回の解決策
 
@@ -42,7 +42,7 @@ PolyForm 系ライセンスには実務上必ず押さえるべきルールが 3
 1. **条文改変禁止ルール（しきい値固定問題）**:
    - 公式の `PolyForm-Small-Business-1.0.0` は条文内に **「従業員・業務委託 100 名未満 かつ 年商 $1,000,000 USD（2019 年基準 CPI 調整）未満」** がハードコードされている。PolyForm Project の規約上、数字を `50 名` や `5 億円` に書き換えた文書に「PolyForm Small Business」の名称を使うことはできない。
    - **解決策**:
-     - 非商用枠には無改変の公式 **`PolyForm-Noncommercial-1.0.0`**、PoC 評価枠には無改変の公式 **`PolyForm-Free-Trial-1.0.0`** をそのまま適用。
+     - 非商用枠には無改変の公式 **`PolyForm-Noncommercial-1.0.0`**、PoC 評価枠には無改変の公式 **`LicenseRef-PolyForm-Free-Trial-1.0.0`** をそのまま適用。
      - 小規模企業枠（**50 名未満 かつ 連結年商 5 億円 / $5M 未満**）および親子・グループ会社合算規定（PolyForm の `Your company` 定義準拠）は、CAPH TECH による追加許諾（**Option C: CAPH TECH Small-Business Production Grant**）として [LICENSE-ENTERPRISE.md](LICENSE-ENTERPRISE.md) に明記した。
      - *(補足: 将来もし「100 名未満まで無料でも SPDX 標準 ID 一本にしたい」場合は、Option C を無改変 `PolyForm-Small-Business-1.0.0` ＋「年商上限を $1M から 5 億円/$5M へ引き上げる Additional Grant Rider」に 1 段落で切り替え可能。)*
 2. **個人・大学研究室の扱い**:
@@ -103,7 +103,7 @@ flowchart TB
 
 ### 推奨 Go-To-Market（収益化ステップ）
 
-1. **Step 1（導入フック）**: OSS コア＋実証レポート（Clang `-O3` や手書き M4 カーネルを上回る AI 生成バイナリを誤判定 0% で保証）を公開し、企業の AI 基盤・組込み・セキュリティ部門に `PolyForm-Free-Trial-1.0.0`（稟議不要 32 日評価）で試してもらう。
+1. **Step 1（導入フック）**: OSS コア＋実証レポート（Clang `-O3` や手書き M4 カーネルを上回る AI 生成バイナリを誤判定 0% で保証）を公開し、企業の AI 基盤・組込み・セキュリティ部門に `LicenseRef-PolyForm-Free-Trial-1.0.0`（稟議不要 32 日評価）で試してもらう。
 2. **Step 2（初期キャッシュ化）**: 大企業向けに「自社バイナリ・推論カーネルの契約作成＋Mukoz Enterprise 導入 PoC パック（200〜500 万円）」を提供し、現場の CI パイプラインに `--gate` を組み込む。
 3. **Step 3（ARR 積み上げ）**: CI の `--gate` が本番リリース判定に入った段階（32 日評価完了時）で **Enterprise Standard / Scale 年間契約**へ転換する。
 
@@ -118,5 +118,5 @@ Mukoz Enterprise を商用・有償ライセンスで配布するにあたり、
 | `mukoz` / `mukoz-kernels` 本体 | CAPH TECH 100% 著作物 | 外部 PR 未受入のため著作権 100% 保有 | 将来の外部寄稿に備え [CLA.md](CLA.md) を整備済 |
 | `icicle-vm` / `pcode` | `MIT OR Apache-2.0` | プロプライエタリ・PolyForm 配布完全適合 | 著作権表示維持 |
 | Ghidra SLEIGH 定義 (`sleigh/`) | `Apache-2.0` + US Public Domain | **Apache-2.0 第 4 条**により、改変ファイルへの変更履歴明記と `LICENSE`/`NOTICE` 同梱を条件に、派生作品を異なるライセンス（Enterprise ライセンス）で配布可能 | `emu-icicle/enterprise/NOTICE` と各 `.sinc` 冒頭に変更告知を明記済 |
-| `capstone`（任意 `disasm`） | `MIT` | 完全適合 | `--no-default-features` で除外も可能 |
+| `capstone` / `capstone-sys`（任意 `disasm`） | Rust バインディングは `MIT`。同梱の Capstone C 本体は `BSD-3-Clause`、その LLVM 由来テーブルは `NCSA` | 適合。ただし `disasm` 有効のバイナリを配布する場合は、MIT に加えて Capstone の `LICENSE.TXT`（BSD-3-Clause）と `LICENSE_LLVM.TXT`（NCSA）の著作権表示・条件文を同梱する必要がある | `--no-default-features` で除外も可能 |
 | `mukoz-emu`（Unicorn） | `GPL-2.0-or-later` | **別プログラム・非デフォルトビルド**。`mukoz` とは公開仕様 `mukoz-emu/1` JSON 行プロトコル（標準入出力パイプ）のみで通信し、一切リンクしない | 商用バイナリ配布物には `mukoz-emu` を同梱せず、必要なユーザーが手元でビルドする形態を維持 |

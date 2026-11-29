@@ -19,11 +19,13 @@ remain Open Source Software under **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE
 licensed separately under **`GPL-2.0-or-later`** ([emu/LICENSE](emu/LICENSE)) and is never linked
 into `mukoz` or `mukoz-emu-icicle`.
 
-Portions of `emu-icicle/enterprise/sleigh/` are modified derivative works of the Ghidra AArch64
+The files under `emu-icicle/enterprise/sleigh/` are modified derivative works of the Ghidra AArch64
 processor specifications originally licensed under the **Apache License, Version 2.0**
 ([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
 [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE)), distributed with modifications by
-CAPH TECH Inc. pursuant to Section 4 of the Apache License 2.0.
+CAPH TECH Inc. pursuant to Section 4 of the Apache License 2.0. This license covers only the
+modifications made by CAPH TECH Inc.; the unmodified upstream portions of those files remain under
+the Apache License 2.0, and nothing in this license limits your rights to them.
 
 ---
 
@@ -43,7 +45,7 @@ unmodified terms of the **PolyForm Noncommercial License 1.0.0**:
 - **Canonical License Text URL:** <https://polyformproject.org/licenses/noncommercial/1.0.0>
 - **SPDX Reference URL:** <https://spdx.org/licenses/PolyForm-Noncommercial-1.0.0.html>
 
-### Option B — Enterprise PoC & Evaluation Free Trial (`PolyForm-Free-Trial-1.0.0`)
+### Option B — Enterprise PoC & Evaluation Free Trial (`LicenseRef-PolyForm-Free-Trial-1.0.0`)
 
 Any organization of **any size** (including mid-market and large enterprises) may evaluate whether
 The Software suits a particular application for **less than 32 consecutive calendar days** under
@@ -123,6 +125,6 @@ evidence bundles, and optional target/ISA qualification packs.
 |---|---|---|
 | **Mukoz Community Core**（デフォルトビルド: `enterprise` 機能なし） | `MIT OR Apache-2.0` | **無料（規模不問・商用可）** |
 | **個人・学術研究・非営利利用**（`--features enterprise` 含む） | `PolyForm-Noncommercial-1.0.0` (Option A) | **無料** |
-| **中・大企業の PoC / 導入評価**（連続 32 日未満） | `PolyForm-Free-Trial-1.0.0` (Option B) | **無料（契約手続不要）** |
+| **中・大企業の PoC / 導入評価**（連続 32 日未満） | `LicenseRef-PolyForm-Free-Trial-1.0.0` (Option B) | **無料（契約手続不要）** |
 | **小規模企業の本番利用**（従業員・業務委託 50 名未満 **かつ** 連結年商 5 億円 / $5M 未満） | CAPH TECH Small-Business Grant (Option C) | **無料** |
 | **中・大企業の本番利用**（50 名以上 **または** 年商 5 億円 / $5M 以上）・OEM 再配布 | CAPH TECH Commercial Enterprise License (Option D) | **有償（年間サブスクリプション）** |

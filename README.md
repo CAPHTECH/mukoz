@@ -584,7 +584,7 @@ Each chapter says what is implemented and what is design only.
   - **Mukoz Enterprise** (`enterprise/` and `emu-icicle/enterprise/` — enabled via
     `--features enterprise`) is licensed under [LICENSE-ENTERPRISE.md](LICENSE-ENTERPRISE.md):
     free for noncommercial/academic use (`PolyForm-Noncommercial-1.0.0`), 32-day enterprise PoC
-    trials (`PolyForm-Free-Trial-1.0.0`), and small businesses (< 50 workers and < ¥500M JPY /
+    trials (`LicenseRef-PolyForm-Free-Trial-1.0.0`), and small businesses (< 50 workers and < ¥500M JPY /
     $5M USD annual revenue); paid commercial subscription required for mid/large enterprise
     production use. See [MONETIZATION.md](MONETIZATION.md) for architecture and tier details.
   - `mukoz-emu-icicle` embeds Ghidra processor specifications under the Apache License 2.0

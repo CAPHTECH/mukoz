@@ -1,10 +1,12 @@
 Mukoz Enterprise SLEIGH Processor Specification Pack
-Copyright (c) 2026 CAPH TECH Inc. All rights reserved.
+Modifications: Copyright (c) 2026 CAPH TECH Inc.
 Required Notice: Copyright (c) 2026 CAPH TECH Inc. (https://github.com/CAPHTECH/mukoz)
 
-Licensed under LICENSE-ENTERPRISE.md at the root of the Mukoz repository
-(PolyForm-Noncommercial-1.0.0 OR PolyForm-Free-Trial-1.0.0 OR
-CAPH TECH Small-Business / Commercial Enterprise License).
+The modifications made by CAPH TECH Inc. are licensed under LICENSE-ENTERPRISE.md at the root of
+the Mukoz repository (PolyForm-Noncommercial-1.0.0 OR LicenseRef-PolyForm-Free-Trial-1.0.0 OR
+CAPH TECH Small-Business / Commercial Enterprise License). The unmodified upstream Ghidra portions
+of these files remain under the Apache License 2.0 (SPDX: Apache-2.0 AND
+LicenseRef-CAPHTECH-Enterprise).
 
 -------------------------------------------------------------------------------
 Apache License 2.0 Attribution & Modification Notice (Section 4(b))

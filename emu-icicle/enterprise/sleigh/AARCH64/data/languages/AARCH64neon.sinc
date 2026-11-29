@@ -1,11 +1,11 @@
-# SPDX-License-Identifier: LicenseRef-CAPHTECH-Enterprise
-# Copyright (c) 2026 CAPH TECH Inc. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0 AND LicenseRef-CAPHTECH-Enterprise
+# Most of this file is the upstream Ghidra AArch64 SLEIGH processor specification (Apache License
+# 2.0; portions created by the U.S. Government are not subject to U.S. copyright; see
+# emu-icicle/sleigh/LICENSE and emu-icicle/sleigh/NOTICE). Those upstream portions remain under the
+# Apache License 2.0.
+# Modifications: Copyright (c) 2026 CAPH TECH Inc. The modifications made by CAPH TECH Inc.
+# (listed in emu-icicle/enterprise/NOTICE) are licensed under LICENSE-ENTERPRISE.md.
 # Required Notice: Copyright (c) 2026 CAPH TECH Inc. (https://github.com/CAPHTECH/mukoz)
-# Governed by LICENSE-ENTERPRISE.md.
-#
-# Derivative work modified by CAPH TECH Inc. (2026) from upstream Ghidra AArch64 SLEIGH
-# processor specifications (Apache License 2.0; see emu-icicle/sleigh/LICENSE,
-# emu-icicle/sleigh/NOTICE, and emu-icicle/enterprise/NOTICE).
 
 # C7.2.1 ABS page C7-1009 line 58362 KEEPWITH
 #

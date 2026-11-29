@@ -17,6 +17,6 @@ is enabled on the `mukoz` crate:
 
 - Files in this directory (`enterprise/`) and `emu-icicle/enterprise/` are governed by
   [../LICENSE-ENTERPRISE.md](../LICENSE-ENTERPRISE.md) (`PolyForm-Noncommercial-1.0.0` OR
-  `PolyForm-Free-Trial-1.0.0` OR CAPH TECH Small-Business / Commercial Enterprise License).
+  `LicenseRef-PolyForm-Free-Trial-1.0.0` OR CAPH TECH Small-Business / Commercial Enterprise License).
 - Default builds (`cargo build --release` without `--features enterprise`) do **not** compile or
   include this directory and remain 100% licensed under `MIT OR Apache-2.0`.
