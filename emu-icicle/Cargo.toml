@@ -2,9 +2,11 @@
 name = "mukoz-emu-icicle"
 version = "0.1.0"
 edition = "2024"
-# Default build (`default = []`) is 100% MIT OR Apache-2.0 (with Apache-2.0 Ghidra SLEIGH specs).
+# Default build (`default = []`): no Enterprise code. This crate's code is MIT OR Apache-2.0; the
+# embedded Ghidra SLEIGH specs (sleigh/) are Apache-2.0 only, with portions created by the U.S.
+# Government (see sleigh/NOTICE); dependencies keep their licenses (../THIRD_PARTY_NOTICES.txt).
 # Enabling `--features enterprise` embeds `enterprise/sleigh/` under `../LICENSE-ENTERPRISE.md`.
-license = "MIT OR Apache-2.0"
+license = "(MIT OR Apache-2.0) AND Apache-2.0"
 description = "Machine emulator process for Mukoz's emulated executor: icicle-emu behind the mukoz-emu/1 line protocol"
 publish = false
 

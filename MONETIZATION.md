@@ -85,7 +85,7 @@ flowchart TB
 - **「中・大企業の AI バイナリ本番採用・高速カーネル検証・監査」で必須になる機能を Enterprise に集約する**:
   - 量子化 LLM カーネル（`SDOT` / `FP16`）・暗号/チェックサム（`CRC32` / `PMULL`）・未実行バックドア経路監査（`coverage` / `UNEXERCISED_CODE_PATH`）は Enterprise の目玉価値となる。
 - **物理ディレクトリ分離（Clean-Room Open Core）**:
-  - Enterprise コードは `enterprise/` と `emu-icicle/enterprise/` のみに配置。万一この 2 ディレクトリを削除しても、`cargo build --release`（デフォルト feature）は一切の修正なしで 100% 純粋な `MIT OR Apache-2.0` バイナリとしてビルド・テスト通過する。
+  - Enterprise コードは `enterprise/` と `emu-icicle/enterprise/` のみに配置。万一この 2 ディレクトリを削除しても、`cargo build --release`（デフォルト feature）は一切の修正なしで、Enterprise コードを含まない Community 版としてビルド・テスト通過する（Mukoz 自身のコードは `MIT OR Apache-2.0`。組込みの Ghidra SLEIGH 仕様は `Apache-2.0`、その他の第三者コンポーネントは各ライセンスのまま。[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) 参照）。
 
 ---
 
@@ -115,7 +115,7 @@ Mukoz Enterprise を商用・有償ライセンスで配布するにあたり、
 
 | コンポーネント | ライセンス | Enterprise 有償配布との整合性 | 対応状況 |
 |---|---|---|---|
-| `mukoz` / `mukoz-kernels` 本体 | CAPH TECH 100% 著作物 | 外部 PR 未受入のため著作権 100% 保有 | 将来の外部寄稿に備え [CLA.md](CLA.md) を整備済 |
+| `mukoz` / `mukoz-kernels` 本体 | CAPH TECH が権利を保有または管理（`emu-icicle/sleigh/` などの第三者由来部分を除く） | 外部 PR は未受入。AI の支援で書かれた部分にどこまで著作権が及ぶかは法務確認中 | 将来の外部寄稿に備え [CLA.md](CLA.md) を整備済 |
 | `icicle-vm` / `pcode` | `MIT OR Apache-2.0` | プロプライエタリ・PolyForm 配布完全適合 | 著作権表示維持 |
 | Ghidra SLEIGH 定義 (`sleigh/`) | `Apache-2.0` + US Public Domain | **Apache-2.0 第 4 条**により、改変ファイルへの変更履歴明記と `LICENSE`/`NOTICE` 同梱を条件に、派生作品を異なるライセンス（Enterprise ライセンス）で配布可能 | `emu-icicle/enterprise/NOTICE` と各 `.sinc` 冒頭に変更告知を明記済 |
 | `capstone` / `capstone-sys`（任意 `disasm`） | Rust バインディングは `MIT`。同梱の Capstone C 本体は `BSD-3-Clause`、その LLVM 由来テーブルは `NCSA` | 適合。ただし `disasm` 有効のバイナリを配布する場合は、MIT に加えて Capstone の `LICENSE.TXT`（BSD-3-Clause）と `LICENSE_LLVM.TXT`（NCSA）の著作権表示・条件文を同梱する必要がある | `--no-default-features` で除外も可能 |

@@ -2,7 +2,8 @@
 name = "mukoz"
 version = "0.1.0"
 edition = "2024"
-# Default build (`default = ["disasm"]`) is 100% MIT OR Apache-2.0.
+# Default build (`default = ["disasm"]`): no Enterprise or GPL code; Mukoz's own code is MIT OR
+# Apache-2.0, and third-party components keep their licenses (THIRD_PARTY_NOTICES.txt).
 # Enabling `--features enterprise` compiles `enterprise/` under `LICENSE-ENTERPRISE.md`.
 license = "MIT OR Apache-2.0"
 description = "Checks executable artifacts (binaries, machine-code routines) against written contracts and reports counterexamples and scope"

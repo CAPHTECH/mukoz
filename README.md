@@ -502,7 +502,7 @@ Requirements:
 - Network access for the first build. icicle-emu is a git dependency pinned to one commit.
 
 ```sh
-# Community Core (100% MIT OR Apache-2.0):
+# Community Core (no Enterprise or GPL code; see the License section):
 cargo build --release
 
 # Mukoz Enterprise (adds AArch64 SIMD/Crypto/FP SLEIGH pack, `fold` & IEEE-754 builtins, and code-coverage audit; see LICENSE-ENTERPRISE.md):

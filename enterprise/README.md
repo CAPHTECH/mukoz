@@ -19,4 +19,5 @@ is enabled on the `mukoz` crate:
   [../LICENSE-ENTERPRISE.md](../LICENSE-ENTERPRISE.md) (`PolyForm-Noncommercial-1.0.0` OR
   `LicenseRef-PolyForm-Free-Trial-1.0.0` OR CAPH TECH Small-Business / Commercial Enterprise License).
 - Default builds (`cargo build --release` without `--features enterprise`) do **not** compile or
-  include this directory and remain 100% licensed under `MIT OR Apache-2.0`.
+  include this directory: Mukoz's own code there is `MIT OR Apache-2.0`, and third-party
+  components keep their licenses ([../THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt)).
