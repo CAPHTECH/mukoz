@@ -147,7 +147,7 @@ A successful verify (exit 0) shows only that this owner's key signed these bytes
 **What the signature does not mean:**
 
 - It is not a certificate and not a release decision (chapter 10 §10.3). `release_authorized` stays `false` (ADR-15); a signature does not change that.
-- It does not widen the scope of ACCEPT_WITHIN_SCOPE. The scope is the enumerated cases (`enumerated_cases_not_exhaustive`), the executors that ran (usually emulated only: `emulated_only_not_native_execution`), one target ABI, the engine on that host, and the checker independence recorded in the output. A raw routine was run with its code at the fixed `CODE_BASE` of the emulated layout; nothing was checked at any other address.
+- It does not widen the scope of ACCEPT_WITHIN_SCOPE. The scope is the enumerated cases (`enumerated_cases_not_exhaustive`), the executors that ran (usually emulated only: `emulated_only_not_native_execution`), one target ABI, the engine on that host, and the checker independence recorded in the output. A raw routine was run with its code at the fixed code base of its ISA's guest layout (`0x100000` for x86-64, `0x80_0010_0000` for AArch64, ADR-26); nothing was checked at any other address.
 - It says nothing about the engine beyond what the output reports: the engine id is self-reported, `MUKOZ_EMU` can replace the emulator program, and the SLEIGH tree digest in the engine string is fnv64, not a cryptographic hash.
 - Mukoz provides no loader. Mapping and running the artifact after verification, and the isolation it needs there, are the verifier's responsibility.
 
