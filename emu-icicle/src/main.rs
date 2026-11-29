@@ -108,8 +108,11 @@ impl Regs {
                 for i in 0..=30 {
                     named.insert(format!("x{i}"), var(&format!("x{i}"))?);
                 }
-                for i in 8..=15 {
+                // d<n>: the low 64 bits of v<n>; q<n>_hi: its high 64 bits.
+                for i in 0..32 {
                     named.insert(format!("d{i}"), var(&format!("d{i}"))?);
+                    let q = var(&format!("q{i}"))?;
+                    named.insert(format!("q{i}_hi"), q.try_slice(8, 8).ok_or_else(|| format!("SLEIGH register `q{i}` is not 16 bytes"))?);
                 }
                 named.insert("sp".into(), var("sp")?);
                 (&[(31, "NG"), (30, "ZR"), (29, "CY"), (28, "OV")], 0, "sp")

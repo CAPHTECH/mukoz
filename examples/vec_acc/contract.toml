@@ -1,0 +1,27 @@
+schema = "mukoz.contract/1"
+id = "simd.vec_acc"
+boundary = "routine"
+modifies = ["out"]
+
+# out = a + b lane-wise (u32), through an accumulator the routine must zero itself: v0..v31 start
+# at nonzero per-case values (docs/05-execution.md), so a missing `movi` is a value mismatch.
+[inputs]
+a = { type = "bytes", max_len = 16 }
+b = { type = "bytes", max_len = 16 }
+
+[state]
+out = { type = "bytes", max_len = 16 }
+
+[[requires]]
+id = "sizes"
+expr = "len(input.a) == bv64(16) and len(input.b) == bv64(16) and len(before.out) == bv64(16)"
+
+[[ensures]]
+id = "sum"
+expr = "forall i in bv64(0)..bv64(4): u32le(after.out, i * bv64(4)) == u32le(input.a, i * bv64(4)) + u32le(input.b, i * bv64(4))"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

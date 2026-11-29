@@ -8,7 +8,8 @@ ranges it is given, and asks the client what to do at system calls, interrupts a
 
 Numbers are unsigned 64-bit JSON integers. Byte strings are lowercase hex (`"hex": "c3"`).
 Registers are named: x86-64 `rax rbx rcx rdx rsi rdi rbp rsp r8`–`r15 rip rflags`; AArch64
-`x0`–`x30 sp pc nzcv d8`–`d15`.
+`x0`–`x30 sp pc nzcv d0`–`d31 q0_hi`–`q31_hi` (`d<n>` = bits 0–63 and `q<n>_hi` = bits 64–127 of
+v<n>; writing one half leaves the other unchanged).
 
 ## Session
 

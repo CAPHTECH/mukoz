@@ -77,14 +77,15 @@ fn reg_id(isa: Isa, name: &str) -> Option<i32> {
             "nzcv" => RegisterARM64::NZCV.into(),
             "x29" => RegisterARM64::X29.into(),
             "x30" => RegisterARM64::X30.into(),
-            "d8" => RegisterARM64::D8.into(),
-            "d9" => RegisterARM64::D9.into(),
-            "d10" => RegisterARM64::D10.into(),
-            "d11" => RegisterARM64::D11.into(),
-            "d12" => RegisterARM64::D12.into(),
-            "d13" => RegisterARM64::D13.into(),
-            "d14" => RegisterARM64::D14.into(),
-            "d15" => RegisterARM64::D15.into(),
+            _ if name.starts_with('d') => {
+                let n: i32 = name[1..].parse().ok()?;
+                if !(0..32).contains(&n) {
+                    return None;
+                }
+                // D0..D31 (the low 64 bits of v0..v31) are contiguous in Unicorn's enum.
+                let d0: i32 = RegisterARM64::D0.into();
+                d0 + n
+            }
             _ => {
                 let n: i32 = name.strip_prefix('x')?.parse().ok()?;
                 if !(0..=28).contains(&n) {
@@ -96,6 +97,11 @@ fn reg_id(isa: Isa, name: &str) -> Option<i32> {
             }
         },
     })
+}
+
+fn q_hi_index(isa: Isa, name: &str) -> Option<i32> {
+    let n: i32 = name.strip_prefix('q')?.strip_suffix("_hi")?.parse().ok()?;
+    (matches!(isa, Isa::Aarch64) && (0..32).contains(&n)).then_some(n)
 }
 
 fn hex(b: &[u8]) -> String {
@@ -278,8 +284,17 @@ fn run_inner(isa: Isa, spec: &Value, st: &Rc<RefCell<State>>) -> Result<(), Stri
     // Registers in the order given (an array of [name, value]).
     for r in spec["regs"].as_array().cloned().unwrap_or_default() {
         let n = r[0].as_str().unwrap_or("");
+        let v = r[1].as_u64().ok_or("register value must be an unsigned integer")?;
+        // AArch64 `q<n>_hi`: the high 64 bits of v<n>, written into the 128-bit Q<n>.
+        if let Some(i) = q_hi_index(isa, n) {
+            let q0: i32 = RegisterARM64::Q0.into();
+            let mut q = uc.reg_read_long(q0 + i).map_err(ue)?.to_vec();
+            q[8..16].copy_from_slice(&v.to_le_bytes());
+            uc.reg_write_long(q0 + i, &q).map_err(ue)?;
+            continue;
+        }
         let id = reg_id(isa, n).ok_or_else(|| format!("unknown register `{n}`"))?;
-        uc.reg_write(id, r[1].as_u64().ok_or("register value must be an unsigned integer")?).map_err(ue)?;
+        uc.reg_write(id, v).map_err(ue)?;
     }
     let allowed: Rc<Vec<(u64, u64, bool, bool)>> = Rc::new(ranges(spec, "allowed").iter().map(|r| (r[0], r[1], r[2] != 0, r[3] != 0)).collect());
     let code: Vec<(u64, u64)> = ranges(spec, "code").iter().map(|r| (r[0], r[1])).collect();

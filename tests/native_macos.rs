@@ -280,3 +280,22 @@ fn amx_fma32_emulation_agrees_with_the_hardware() {
         assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
     }
 }
+
+/// v0..v31 start natively at the same nonzero per-case values as in the emulator (low and high
+/// 64 bits): a routine that never zeroes its accumulator, or zeroes only v0.d[0], is REJECTed for
+/// the value while the two executors still agree on every byte.
+#[test]
+fn vector_registers_start_at_the_same_nonzero_values_natively() {
+    let dir = root().join("examples/vec_acc");
+    let pol = policy(&[&dir]);
+    let suite = "examples/vec_acc/suite.diff.aarch64_apple.toml";
+    let v = check(suite, &dir.join("acc.bin"), &pol, &[]);
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    for m in ["acc_mut_noinit.bin", "acc_mut_lo.bin"] {
+        let r = check(suite, &dir.join(m), &pol, &[]);
+        assert_eq!(admission(&r), "REJECT", "{m}: {:#}", r["data"]["assessment"]);
+        assert_eq!(claim(&r, "simd.vec_acc/sum")["evaluation"], "VIOLATED", "{m}");
+        assert_eq!(claim(&r, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE", "{m}");
+    }
+}

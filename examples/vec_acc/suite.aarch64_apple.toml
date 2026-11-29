@@ -1,0 +1,23 @@
+schema = "mukoz.suite/1"
+id = "simd.vec_acc.aarch64.apple"
+contract = "contract.toml"
+binding = "binding.aarch64_apple.toml"
+
+
+[artifact]
+path = "acc.bin"
+
+[generate]
+seed = "20261129-vec-acc"
+random_cases = 32
+
+[generate.vars.a]
+len = "bv64(16)"
+values = ["00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff"]
+
+[generate.vars.b]
+len = "bv64(16)"
+values = ["00000000000000000000000000000000", "01000000010000000100000001000000"]
+
+[generate.vars.out]
+len = "bv64(16)"

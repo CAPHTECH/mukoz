@@ -43,7 +43,7 @@ Kinds of property, and where to suspect first:
 | `machine.abi.flags` | Returned with the x86 DF set | A `cld` after `std` |
 | `effects.no_forbidden` | A forbidden effect such as a system call | `syscall` / `svc` |
 
-The upper bits of narrow arguments (8/16/32 bits) are passed filled with garbage. A wrong `cmp` width causes a REJECT here.
+The upper bits of narrow arguments (8/16/32 bits) are passed filled with garbage. A wrong `cmp` width causes a REJECT here. On AArch64, all 128 bits of v0–v31 also start at nonzero values, so a missing accumulator initialization (`movi v0.2d, #0`) causes a REJECT (`examples/vec_acc`).
 
 ## 11.3 Reading a HOLD
 

@@ -663,6 +663,17 @@ pub fn routine_setup(binding: &Binding, case: &Case, vary_placement: bool) -> Re
     for c in info.callee_saved {
         regs_in.entry(c.to_string()).or_insert_with(|| filler.next());
     }
+    if binding.target.isa == Isa::Aarch64 {
+        // v0..v31 start at nonzero per-case values, never 0 (docs/10 §10.3): `d<n>` is the low and
+        // `q<n>_hi` the high 64 bits. A separate stream, so the other registers keep their values;
+        // d8..d15 keep their callee-saved fill (the low halves the ABI check compares).
+        let mut vf = SplitMix64::new(case.filler_seed ^ 0x5eed_0f00_51d0_0001);
+        for n in 0..32 {
+            let (lo, hi) = (vf.next().max(1), vf.next().max(1));
+            regs_in.entry(format!("d{n}")).or_insert(lo);
+            regs_in.insert(format!("q{n}_hi"), hi);
+        }
+    }
     let cx = EvalCtx { vars: &case.values, region_addrs: &addrs };
     for (reg, e) in &binding.arguments {
         let v = match expr::eval(e, &cx).map_err(|m| format!("argument {reg}: {m}"))? {

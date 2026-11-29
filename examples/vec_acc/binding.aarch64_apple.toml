@@ -1,0 +1,32 @@
+schema = "mukoz.binding/1"
+id = "simd.vec_acc@aarch64-apple"
+contract = "simd.vec_acc"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(out)"
+x1 = "addr(a)"
+x2 = "addr(b)"
+
+[regions.out]
+size = "len(before.out)"
+init = "before.out"
+access = "w"
+observe_as = "after.out"
+
+[regions.a]
+size = "len(input.a)"
+init = "input.a"
+access = "r"
+
+[regions.b]
+size = "len(input.b)"
+init = "input.b"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

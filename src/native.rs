@@ -304,6 +304,14 @@ const SLOTS: [&str; 40] = [
 ];
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const SP_SLOT: usize = 31;
+/// First input word of v0..v31 (byte offset 512 in the launch code): word V_IN + 2n is `d<n>`,
+/// V_IN + 2n + 1 is `q<n>_hi`.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const V_IN: usize = 64;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const V_SLOTS: [&str; 64] = [
+    "d0", "q0_hi", "d1", "q1_hi", "d2", "q2_hi", "d3", "q3_hi", "d4", "q4_hi", "d5", "q5_hi", "d6", "q6_hi", "d7", "q7_hi", "d8", "q8_hi", "d9", "q9_hi", "d10", "q10_hi", "d11", "q11_hi", "d12", "q12_hi", "d13", "q13_hi", "d14", "q14_hi", "d15", "q15_hi", "d16", "q16_hi", "d17", "q17_hi", "d18", "q18_hi", "d19", "q19_hi", "d20", "q20_hi", "d21", "q21_hi", "d22", "q22_hi", "d23", "q23_hi", "d24", "q24_hi", "d25", "q25_hi", "d26", "q26_hi", "d27", "q27_hi", "d28", "q28_hi", "d29", "q29_hi", "d30", "q30_hi", "d31", "q31_hi",
+];
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 const EXIT_CALL: &str = "exit";
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
@@ -318,9 +326,11 @@ const S_ARG: usize = 43;
 // The stub is copied to the sentinel page (RX); the save area is the next page (RW, reached with
 // `adr`). x18 cannot hold anything: macOS zeroes it at interrupts. Offset 0, the sentinel: park x0
 // in d16 (v16 is not observed), store the routine's registers, restore the host stack and branch to
-// `a64_after(arg)`. Offset 0x100, launch(x0 = input words in SLOTS order, then nzcv): save the host
-// sp, load everything with x17 as the base (loaded last), then the word at 0x200, patched per run
-// with `b entry` (the entry lies within ±128 MiB of the sentinel, see `image::Layout`).
+// `a64_after(arg)`. Offset 0x100, launch(x0 = input words in SLOTS order, then nzcv, then from word
+// V_IN the 32 vector registers as (low, high) pairs): save the host sp, load q0..q31, then d8..d15
+// over their low halves, then everything else with x17 as the base (loaded last), then the word at
+// 0x200, patched per run with `b entry` (the entry lies within ±128 MiB of the sentinel, see
+// `image::Layout`).
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 std::arch::global_asm!(
     ".text",
@@ -367,6 +377,22 @@ std::arch::global_asm!(
     "mov x17, x0",
     "ldr x0, [x17, #320]",
     "msr nzcv, x0",
+    "ldp q0, q1, [x17, #512]",
+    "ldp q2, q3, [x17, #544]",
+    "ldp q4, q5, [x17, #576]",
+    "ldp q6, q7, [x17, #608]",
+    "ldp q8, q9, [x17, #640]",
+    "ldp q10, q11, [x17, #672]",
+    "ldp q12, q13, [x17, #704]",
+    "ldp q14, q15, [x17, #736]",
+    "ldp q16, q17, [x17, #768]",
+    "ldp q18, q19, [x17, #800]",
+    "ldp q20, q21, [x17, #832]",
+    "ldp q22, q23, [x17, #864]",
+    "ldp q24, q25, [x17, #896]",
+    "ldp q26, q27, [x17, #928]",
+    "ldp q28, q29, [x17, #960]",
+    "ldp q30, q31, [x17, #992]",
     "ldp d8, d9, [x17, #256]",
     "ldp d10, d11, [x17, #272]",
     "ldp d12, d13, [x17, #288]",
@@ -481,9 +507,12 @@ unsafe fn prepare(entry: u64, _: u64, _: &BTreeMap<String, u64>) -> Result<(), u
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 unsafe fn enter(_: u64, entry_sp: u64, regs_in: &BTreeMap<String, u64>, regions: &[RegionSetup]) -> ! {
     let l = layout(Isa::Aarch64);
-    let mut input = [0u64; SLOTS.len() + 1];
+    let mut input = [0u64; V_IN + 64];
     for (i, r) in SLOTS.iter().enumerate() {
         input[i] = regs_in.get(*r).copied().unwrap_or(0);
+    }
+    for (i, r) in V_SLOTS.iter().enumerate() {
+        input[V_IN + i] = regs_in.get(*r).copied().unwrap_or(0);
     }
     input[30] = l.sentinel;
     input[SP_SLOT] = entry_sp;

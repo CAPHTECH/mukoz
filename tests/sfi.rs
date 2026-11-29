@@ -304,6 +304,9 @@ const ROUTINES: &[(&str, bool)] = &[
     // SMMLA / USMMLA / UMMLA are Advanced SIMD words (simd.vector_permute_extract).
     ("examples/smmla/mmla.bin", true),
     ("examples/smmla/mmla_mut_swap.bin", true),
+    ("examples/vec_acc/acc.bin", true),
+    ("examples/vec_acc/acc_mut_noinit.bin", true),
+    ("examples/vec_acc/acc_mut_lo.bin", true),
 ];
 
 #[test]

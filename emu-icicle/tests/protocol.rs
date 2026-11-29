@@ -391,3 +391,30 @@ fn an_undecodable_instruction_and_leaving_the_code_stop_the_run() {
     p.send(json!({ "op": "done" }));
     p.recv();
 }
+
+/// `d<n>` and `q<n>_hi` set the low and high 64 bits of v<n> (n = 0..31), in either order.
+#[test]
+fn vector_registers_are_written_as_low_and_high_halves() {
+    let mut p = start();
+    let sentinel = 0x0dea_d000u64;
+    // str q0, [x0]; str q31, [x0, #16]; ret
+    let words = [0x3D80_0000u32, 0x3D80_041F, A64_RET];
+    p.send(json!({
+        "op": "run", "isa": "aarch64",
+        "map": [{ "addr": 0x100000, "size": 0x1000, "perm": "rwx" }, { "addr": AMX_IN, "size": 0x2000, "perm": "rw" }, { "addr": 0x7ffe0000u64, "size": 0x10000, "perm": "rw" }],
+        "write": [{ "addr": 0x100000, "hex": a64(&words) }],
+        "regs": [["sp", 0x7ffeff00u64], ["x30", sentinel], ["x0", AMX_OUT], ["q0_hi", 0x1122_3344_5566_7788u64], ["d0", 0x99aa_bbcc_ddee_ff01u64], ["d31", 3], ["q31_hi", 4]],
+        "entry": 0x100000, "until": sentinel, "insn_limit": 100, "timeout_ms": 1000,
+        "allowed": [[0x100000, 0x101000, 1, 0], [AMX_OUT, AMX_OUT + 0x100, 1, 1]],
+        "code": [[0x100000, 0x101000]],
+        "breaks": []
+    }));
+    let end = p.recv();
+    assert!(end["event"] == "end" && end["stop"].is_null(), "{end}");
+    p.send(json!({ "op": "mem_read", "addr": AMX_OUT, "len": 32 }));
+    let out = p.recv()["hex"].as_str().unwrap().to_string();
+    let want: Vec<u8> = [0x99aa_bbcc_ddee_ff01u64, 0x1122_3344_5566_7788, 3, 4].iter().flat_map(|v| v.to_le_bytes()).collect();
+    assert_eq!(out, hex(&want));
+    p.send(json!({ "op": "done" }));
+    p.recv();
+}

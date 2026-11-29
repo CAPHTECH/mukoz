@@ -50,7 +50,7 @@ Guest state is initialized for each case. Snapshot restoration for speed is intr
 1. Place the regions of the LoadPlan and the Binding, and set permissions. Put guards between regions.
 2. Initialize registers and regions from the input.
 3. Prepare the return sentinel and SP according to the rules of the ISA and ABI (table below).
-4. Registers that the Binding does not specify get seed-fixed values, within what does not violate the ABI. **Do not set them all to 0** (this would miss errors that depend on zero initialization).
+4. Registers that the Binding does not specify get seed-fixed values, within what does not violate the ABI. **Do not set them all to 0** (this would miss errors that depend on zero initialization). AArch64: the general registers and all 128 bits of v0–v31 are filled from the case's filler seed (SplitMix64; v0–v31 from a separate stream, every 64-bit half nonzero; `d<n>` is the low and `q<n>_hi` the high half in `registers_in`; d8–d15 are the callee-saved values the ABI check compares). native-routine loads the same values, so a routine that reads an accumulator it never zeroed fails the contract under both executors (`examples/vec_acc`). x86-64: XMM/YMM registers are not filled yet; they start at 0 in the emulator and at host values natively.
 5. Take an entry snapshot and fix the baseline values of pointer arguments.
 6. Run while monitoring instructions, memory accesses, traps, and the budget.
 7. Evaluate the contract and the machine claims from the snapshot at return and the effect record.

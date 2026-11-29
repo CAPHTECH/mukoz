@@ -42,6 +42,8 @@
 - `optimize <suite.toml> --artifact <seed>` (`--budget`: checks, default 200; `--out`). AArch64 raw routines at entry offset 0 only (`UNSUPPORTED_FEATURE` otherwise). The seed must get ACCEPT_WITHIN_SCOPE (`SEED_NOT_ACCEPTED` otherwise). Each candidate deletes one word and is checked against a scratch store; the winner is then checked against `--store` and written to `--out` only if that check also gives ACCEPT_WITHIN_SCOPE (`OPTIMIZE_NOT_ACCEPTED` otherwise, and nothing is written). `data`: `seed`, `seed_bytes`, `best_bytes`, `best_digest`, `out`, `removed_offsets` (byte offsets in the seed), `checks_used`, `budget`, `completed`, `admission`, `run_id`, `search`.
 - `probe-silicon` (`--spec`, `--policy`): the spec, permit and output are in chapter 05 §5.5.
 
+Environment: `mukoz` reads `MUKOZ_EMU` (the emulator program, §7.7) and `MUKOZ_PROBE_DEBUG` (diagnostic output of the host probe) only. There is no `MUKOZ_NO_FALLBACK`, and setting it changes nothing: there is no fallback to switch off. An unsupported instruction, system call or feature is already `UNSUPPORTED_*` and HOLD, never a substitute result (chapter 10 §10.3).
+
 **Options:**
 
 - `--artifact <file>`: Override the Suite's `[artifact] path`. Use it when the file name changes on every generation (chapter 04 §4.7).
