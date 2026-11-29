@@ -1,0 +1,23 @@
+# ⑥ fixtures/artifact/add_k_movk.bin: k is materialized by MOVZ/MOVK into x9, then `add x0, x0, x9`.
+schema = "mukoz.binding/1"
+id = "arith.add_k@aarch64-movk"
+contract = "arith.add_k"
+target = "aarch64/raw/aapcs64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "input.a"
+
+[[patch]]
+offset = 0
+encoding = "aarch64_movz_movk64"
+value = "input.k"
+
+[results]
+value = "x0"
+
+[completion]
+kind = "return_to_sentinel"

@@ -27,6 +27,7 @@ counterexamples and scope as machine-readable evidence.
 10. [10 Design decisions, open issues, and references](10-decisions.md)
 11. [11 Usage guide for agents](11-agent-guide.md) — the generate-and-repair loop, how to read REJECT / HOLD, how to write contracts and Suites, advice for generating machine code (§11.8), checking security contracts (§11.9)
 12. [12 Process boundary and module split (implementation)](12-process-and-modules.md) — the effect model of system calls, files, link files, boundary monitoring, blame, native-process and Mach-O
+13. [13 Design review: binary-native 10 approaches](13-design-review.md) — the review and the decisions behind ADR-26 to ADR-33 (the reviewed draft is [13-binary-native-10-design.md](13-binary-native-10-design.md))
 
 Agents writing or fixing binaries should start with chapter 11.
 

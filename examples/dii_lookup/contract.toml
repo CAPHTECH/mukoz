@@ -1,0 +1,19 @@
+schema = "mukoz.contract/1"
+id = "lab.dii_lookup"
+boundary = "routine"
+
+[inputs]
+i = "bv64"
+
+[results]
+value = "bv64"
+
+[[ensures]]
+id = "table"
+expr = "result.value == ite(input.i == bv64(1), bv64(42), bv64(0x123456789abcdef0))"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

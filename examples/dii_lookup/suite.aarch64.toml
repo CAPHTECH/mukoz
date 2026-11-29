@@ -1,0 +1,15 @@
+# ⑥ data in instructions: the table is held in MOVZ/MOVK immediates (fixtures/artifact/README.md).
+schema = "mukoz.suite/1"
+id = "lab.dii_lookup.aarch64"
+contract = "contract.toml"
+binding = "binding.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/artifact/dii_lookup.bin"
+
+[generate]
+seed = "1"
+random_cases = 256
+
+[generate.vars.i]
+values = ["1"]

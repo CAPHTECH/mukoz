@@ -447,3 +447,48 @@ This chapter is the design, and the implementation is a subset of it. **When the
 | Range of `forall` / `count` / `join` | Up to 65,536 per expression. `join i in a..b: <bytes>` concatenates the bodies (the result is up to 1 MiB) |
 | Additional functions | `dec(bv)`: unsigned decimal string (bytes). `u16le` / `u32le` / `u64le(bytes, off)`: little-endian reads (out of range is an evaluation error → INCONCLUSIVE) |
 | Process Binding and environment model | Chapter 12 |
+| Suite `[artifact]` load-time checks (2026-11-29) | `max_bytes`, `sfi_profile`, `base`, `slot`, below. Each is checked when the artifact is loaded, before any case runs; a failure is a load error (exit code 2, no admission), like other Artifact checks such as `FORMAT_MISMATCH` (chapter 06 §6.1). They are optional; a Suite without them keeps its digest and its output |
+| Binding `[[patch]]` (2026-11-29) | Per-case instruction-field patching of a raw template, below |
+
+### Artifact checks and patch sweeps (2026-11-29)
+
+```toml
+# suite.toml
+[artifact]
+path = "build/add_k.bin"
+max_bytes = 64                       # ②: the artifact may be at most 64 bytes
+sfi_profile = "aarch64-leaf-v1"      # ⑨: every word must be admitted by the profile (mukoz sfi check)
+base = "prebuilt/host.bin"           # ⑦: the prebuilt file the artifact was made from (relative to the Suite)
+slot = { offset = 0x40, len = 16 }   # ⑦: the only bytes (file offsets) allowed to differ from base
+```
+
+- `max_bytes`: the artifact's length in bytes must not exceed it (ADR-32).
+- `sfi_profile`: `aarch64-leaf-v1` or `aarch64-leaf-nopad-v1` (ADR-28; chapter 07 §7.2). An AArch64 raw routine only.
+- `base` and `slot`: the artifact must have the same length as `base`, and every byte outside `[offset, offset + len)` must equal `base`. Execution still starts at the Binding's entry, so the contract covers the whole routine with the new slot (ADR-33). `base` and `slot` are given together.
+
+<!-- TODO(lead): the error codes WS2 used for max_bytes, the slot diff and sfi_profile (sfi: SFI_VIOLATION), and whether sfi_profile applies to code_regions only -->
+
+```toml
+# binding.toml: the template's words are patched per case from contract inputs
+[arguments]
+x0 = "input.a"
+
+[[patch]]
+offset = 4                           # file offset of the instruction word (or data) to patch
+encoding = "aarch64_add_imm12"       # how the value is encoded into it
+value = "input.k"                    # expression over the contract's inputs, like [arguments]
+```
+
+| `encoding` | Field written | Value range |
+|---|---|---|
+| `aarch64_add_imm12` | imm12 of an `ADD (immediate)` word | 0 to 4095 <!-- TODO(lead): whether the shifted form (sh = 1) is used --> |
+| `aarch64_movz_movk64` | the four hw fields of a `MOVZ` + 3 × `MOVK` sequence (16 bytes) on one register | any 64-bit value |
+| `aarch64_b_imm26` | imm26 of a `B` word; the value is the byte offset from the word | −2^27 ≤ offset < 2^27, a multiple of 4 |
+| `u32_le` / `u64_le` | 4 / 8 bytes of data, little-endian | width of the field |
+
+- Patch parameters are contract inputs, so the contract can state how the result depends on them, and the generator sweeps them like any other input. Bound them to the field's range with `[generate.vars.<name>] max` or a `requires`; otherwise most generated values do not fit and those cases are HOLD (below).
+- Every case runs a fresh patched copy of the template image; the file itself is never changed and `scope.artifact.digest` is the template's digest.
+- Fail-closed: at load time, each template word must already be of the class its encoding expects (for example an `ADD (immediate)` word), otherwise the Binding is rejected. A value that does not fit the field is a setup error for that case (INCONCLUSIVE, so HOLD); it is never truncated.
+- `native-process` with `[[patch]]` gives `BINDING_MISMATCH`.
+
+<!-- TODO(lead): the exact load-time error code for a wrong template word, and whether value accepts any bv expression or only `input.<name>` -->

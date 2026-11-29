@@ -1,0 +1,28 @@
+# ⑥ fixtures/artifact/add_k.bin: `add x0, x0, #lo12; add x0, x0, #hi12, lsl #12; ret`, patched per case.
+schema = "mukoz.binding/1"
+id = "arith.add_k@aarch64-imm12"
+contract = "arith.add_k"
+target = "aarch64/raw/aapcs64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "input.a"
+
+[[patch]]
+offset = 0
+encoding = "aarch64_add_imm12"
+value = "input.k & bv64(0xfff)"
+
+[[patch]]
+offset = 4
+encoding = "aarch64_add_imm12"
+value = "input.k & bv64(0xfff000)"
+
+[results]
+value = "x0"
+
+[completion]
+kind = "return_to_sentinel"

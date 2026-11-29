@@ -1,0 +1,16 @@
+# ⑥ One template, a patched routine per case: the generator sweeps k like any other input.
+schema = "mukoz.suite/1"
+id = "arith.add_k.aarch64.imm12"
+contract = "contract.toml"
+binding = "binding.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/artifact/add_k.bin"
+
+[generate]
+seed = "6"
+random_cases = 256
+
+[generate.vars.k]
+max = "bv64(0xffffff)"
+values = ["1", "7", "42", "0x1234"]

@@ -29,17 +29,51 @@ pub struct Loaded {
     pub modules: Vec<(String, PathBuf)>,
 }
 
+fn read_artifact(p: &Path) -> Result<Vec<u8>> {
+    let meta = std::fs::metadata(p).with_context(|| format!("artifact {}", p.display()))?;
+    if meta.len() > MAX_ARTIFACT {
+        bail!("artifact is {} bytes; limit is {MAX_ARTIFACT}", meta.len());
+    }
+    Ok(std::fs::read(p)?)
+}
+
+/// The suite's `[artifact]` checks of the file under test (②, ⑦; docs/13-design-review.md §3.4). They are
+/// load-time errors like the other artifact checks of docs/06 6.1, not claims.
+fn check_artifact(suite: &Suite, binding: &Binding, bytes: &[u8]) -> Result<()> {
+    if (suite.max_bytes.is_some() || suite.sfi_profile.is_some() || suite.base_slot.is_some()) && binding.link.is_some() {
+        bail!("UNSUPPORTED_FEATURE: [artifact] max_bytes, sfi_profile, base and slot check one artifact file, not the modules of a link file");
+    }
+    if let Some(max) = suite.max_bytes.filter(|m| bytes.len() as u64 > *m) {
+        bail!("ARTIFACT_TOO_LARGE: the artifact is {} bytes; [artifact] max_bytes is {max}", bytes.len());
+    }
+    if let Some((base_path, slot)) = &suite.base_slot {
+        let base = read_artifact(base_path)?;
+        let end = slot.offset.checked_add(slot.len).filter(|e| *e <= base.len() as u64).ok_or_else(|| {
+            anyhow!("USAGE: [artifact] slot {{ offset = {}, len = {} }} exceeds the base {} ({} bytes)", slot.offset, slot.len, base_path.display(), base.len())
+        })?;
+        if bytes.len() != base.len() {
+            bail!("SLOT_MISMATCH: the artifact is {} bytes but the base {} is {}", bytes.len(), base_path.display(), base.len());
+        }
+        if let Some(i) = (0..bytes.len()).find(|&i| ((i as u64) < slot.offset || i as u64 >= end) && bytes[i] != base[i]) {
+            bail!("SLOT_MISMATCH: byte 0x{i:x} lies outside the slot [0x{:x}, 0x{end:x}) and differs from the base (0x{:02x}, base 0x{:02x})", slot.offset, bytes[i], base[i]);
+        }
+    }
+    if let Some(profile) = &suite.sfi_profile {
+        if binding.target.isa != crate::spec::Isa::Aarch64 || binding.target.format != Format::Raw {
+            bail!("UNSUPPORTED_FEATURE: [artifact] sfi_profile checks aarch64 raw targets only, not `{}`", binding.target.text);
+        }
+        if !binding.patches.is_empty() {
+            bail!("UNSUPPORTED_FEATURE: [artifact] sfi_profile with [[patch]]: the profile would check the template, not the bytes each case runs");
+        }
+        crate::sfi::check_bytes(bytes, profile)?;
+    }
+    Ok(())
+}
+
 pub fn load(suite_path: &Path, artifact: Option<&Path>, module_overrides: &[(String, PathBuf)]) -> Result<Loaded> {
     let suite = Suite::load(suite_path)?;
     let contract = Contract::load(&suite.contract_path)?;
     let binding = Binding::load(&suite.binding_path, &contract, &emu::is_arg_or_result_reg)?;
-    let read_artifact = |p: &Path| -> Result<Vec<u8>> {
-        let meta = std::fs::metadata(p).with_context(|| format!("artifact {}", p.display()))?;
-        if meta.len() > MAX_ARTIFACT {
-            bail!("artifact is {} bytes; limit is {MAX_ARTIFACT}", meta.len());
-        }
-        Ok(std::fs::read(p)?)
-    };
     let given = || -> Result<PathBuf> {
         match artifact {
             Some(p) => Ok(p.to_path_buf()),
@@ -92,6 +126,8 @@ pub fn load(suite_path: &Path, artifact: Option<&Path>, module_overrides: &[(Str
         }
         _ => bail!("BINDING_MISMATCH: entry and link do not fit together"),
     };
+    check_artifact(&suite, &binding, &bytes)?;
+    crate::patch::check(&binding, &suite.executors, &bytes)?;
     Ok(Loaded { suite, contract, binding, artifact_path, artifact: bytes, artifact_digest: digest, image, modules })
 }
 
@@ -714,6 +750,11 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
             "scope": {
                 "contract": l.contract.id,
                 "binding": l.binding.id,
+                // The inputs of `subject_context`, so a signed check output names them (docs/08 8.8).
+                "contract_digest": l.contract.digest,
+                "binding_digest": l.binding.digest,
+                "suite_digest": l.suite.digest,
+                "evaluator": EVALUATOR_VERSION,
                 "target": target,
                 "artifact": { "path": l.artifact_path.display().to_string(), "digest": l.artifact_digest, "bytes": l.artifact.len() },
                 "modules": l.image.parts.iter().map(|(n, d)| {

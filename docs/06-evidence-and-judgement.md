@@ -4,7 +4,7 @@
 
 | Category | Examples |
 |---|---|
-| Artifact | Header consistency, entry point scope, dependency resolution |
+| Artifact | Header consistency, entry point scope, dependency resolution, the Suite's size limit, instruction subset and slot diff (chapter 04 §4.10) |
 | Machine | ABI preservation rules, SP, control transfer, memory access, budget |
 | Effect | stdout/stderr, exit, attempts at forbidden effects, order of effects |
 | Semantic | Addition result, state update, error result, frame |

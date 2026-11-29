@@ -1,0 +1,15 @@
+# ⑦ slot surgery on a prebuilt host: the artifact must have the base's length and equal it outside the slot
+# (file offsets), else SLOT_MISMATCH at load. Execution starts at the normal entry.
+schema = "mukoz.suite/1"
+id = "arith.add64.aarch64.slot"
+contract = "../add64/contract.toml"
+binding = "../add64/binding.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/artifact/slot_add64.bin"
+base = "../../fixtures/artifact/slot_host.bin"
+slot = { offset = 4, len = 4 }
+
+[generate]
+seed = "20261004"
+random_cases = 256

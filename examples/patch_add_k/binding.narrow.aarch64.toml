@@ -1,0 +1,24 @@
+# ⑥ All of k bound to the first imm12 (0..=0xfff): a case with a larger k cannot be built, so it is a setup
+# error (INCONCLUSIVE) and the suite is HOLD, never ACCEPT.
+schema = "mukoz.binding/1"
+id = "arith.add_k@aarch64-narrow"
+contract = "arith.add_k"
+target = "aarch64/raw/aapcs64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "input.a"
+
+[[patch]]
+offset = 0
+encoding = "aarch64_add_imm12"
+value = "input.k"
+
+[results]
+value = "x0"
+
+[completion]
+kind = "return_to_sentinel"

@@ -1,0 +1,13 @@
+# ② a size budget: a larger artifact is the load-time error ARTIFACT_TOO_LARGE.
+schema = "mukoz.suite/1"
+id = "arith.add64.aarch64.max_bytes"
+contract = "../add64/contract.toml"
+binding = "../add64/binding.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/aarch64/add64.bin"
+max_bytes = 8
+
+[generate]
+seed = "20261004"
+random_cases = 256

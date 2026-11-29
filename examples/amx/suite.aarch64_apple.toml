@@ -1,0 +1,24 @@
+schema = "mukoz.suite/1"
+id = "amx.outer16.aarch64.apple"
+contract = "contract.toml"
+binding = "binding.aarch64_apple.toml"
+
+[artifact]
+path = "outer16.bin"
+
+[generate]
+seed = "20261129"
+random_cases = 256
+
+[generate.vars.x]
+len = "bv64(64)"
+
+[generate.vars.y]
+len = "bv64(64)"
+
+[generate.vars.out]
+len = "bv64(2048)"
+
+[limits]
+instructions_per_case = 10000
+wall_ms_per_case = 1000

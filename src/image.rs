@@ -610,6 +610,9 @@ fn plan_monitor(sym: &str, addr: u64, contract: Contract, binding: Binding) -> R
         }
     };
     let unsupported = |what: String| anyhow!("MONITOR_UNSUPPORTED: `{sym}`: {what}; monitors recover values only from `input.x`, `len(input.b)` and `addr(region)` arguments");
+    if !binding.patches.is_empty() {
+        return Err(unsupported("its binding has [[patch]] entries, which a monitored module's fixed code cannot carry".into()));
+    }
     let mut args = Vec::new();
     let mut known: Vec<String> = Vec::new();
     let mut lens: Vec<String> = Vec::new();

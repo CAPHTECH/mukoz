@@ -251,6 +251,17 @@ struct BindingFile {
     /// Module layout (docs/12 §12.3); relative to the binding file.
     link: Option<String>,
     completion: CompletionFile,
+    /// ⑥ Contract values bound to instruction fields of a raw template (crate::patch).
+    #[serde(default)]
+    patch: Vec<PatchFile>,
+}
+
+#[derive(Deserialize, Debug)]
+#[serde(deny_unknown_fields)]
+struct PatchFile {
+    offset: u64,
+    encoding: String,
+    value: String,
 }
 
 #[derive(Deserialize, Debug)]
@@ -443,6 +454,7 @@ pub struct Binding {
     pub process: Option<ProcessSpec>,
     pub files: Vec<FileSpec>,
     pub link: Option<PathBuf>,
+    pub patches: Vec<crate::patch::Patch>,
 }
 
 impl Binding {
@@ -495,6 +507,24 @@ impl Binding {
                 t => bail!("BINDING_MISMATCH: argument {reg} must be a bitvector, got {t}"),
             }
             arguments.push((reg.clone(), e));
+        }
+        // Bound like an argument (an expression over the pre-state). The template is checked at load
+        // (crate::patch::check), each value's range per case.
+        let mut patches = Vec::new();
+        for p in &f.patch {
+            let what = format!("patch at offset {}", p.offset);
+            let encoding = crate::patch::Encoding::parse(&p.encoding).ok_or_else(|| {
+                anyhow!("BINDING_MISMATCH: {what}: encoding `{}` (use one of {:?})", p.encoding, crate::patch::ENCODINGS.iter().map(|(n, _)| *n).collect::<Vec<_>>())
+            })?;
+            let value = expr::parse(&p.value).map_err(|m| anyhow!("BINDING_MISMATCH: {what}: {m}"))?;
+            match expr::typecheck(&value, &CheckCtx { vars: &pre, allow_addr: false, regions: &[] }).map_err(|m| anyhow!("BINDING_MISMATCH: {what}: {m}"))? {
+                Ty::Bv(_) => {}
+                t => bail!("BINDING_MISMATCH: {what} value must be a bitvector, got {t}"),
+            }
+            patches.push(crate::patch::Patch { offset: p.offset, encoding, value });
+        }
+        if !patches.is_empty() && !matches!(entry, Entry::Offset(_)) {
+            bail!("BINDING_MISMATCH: [[patch]] needs a raw artifact without a link file (entry kind \"raw_offset\")");
         }
         let mut results = Vec::new();
         for (name, reg) in &f.results {
@@ -641,6 +671,7 @@ impl Binding {
             process: process_spec,
             files,
             link: f.link.map(|l| dir.join(l)),
+            patches,
         })
     }
 }
@@ -682,6 +713,21 @@ fn default_executors() -> Vec<String> {
 #[serde(deny_unknown_fields)]
 struct ArtifactFile {
     path: String,
+    /// ② Load-time limit on the artifact file's size.
+    max_bytes: Option<u64>,
+    /// ② Instruction-subset profile every word of the file must satisfy (crate::sfi).
+    sfi_profile: Option<String>,
+    /// ⑦ Prebuilt file that the artifact must equal outside `slot`.
+    base: Option<String>,
+    slot: Option<SlotFile>,
+}
+
+/// File offsets (raw, ELF and Mach-O alike).
+#[derive(Deserialize, Debug, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct SlotFile {
+    pub offset: u64,
+    pub len: u64,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -755,6 +801,10 @@ pub struct Suite {
     pub contract_path: PathBuf,
     pub binding_path: PathBuf,
     pub artifact_path: Option<PathBuf>,
+    /// Load-time artifact checks of `[artifact]` (docs/13-design-review.md §3.4): errors, not claims.
+    pub max_bytes: Option<u64>,
+    pub sfi_profile: Option<String>,
+    pub base_slot: Option<(PathBuf, SlotFile)>,
     pub seed: u64,
     pub boundary_product: bool,
     pub random_cases: u64,
@@ -809,12 +859,26 @@ impl Suite {
             bail!("limits.max_cases {max_cases} exceeds the hard limit {MAX_CASES_HARD}");
         }
         let checkers_path = f.selfcheck.map(|c| dir.join(c.checkers));
+        let (artifact_path, max_bytes, sfi_profile, base_slot) = match f.artifact {
+            None => (None, None, None, None),
+            Some(a) => {
+                let base_slot = match (a.base, a.slot) {
+                    (Some(b), Some(s)) => Some((dir.join(b), s)),
+                    (None, None) => None,
+                    _ => bail!("USAGE: [artifact] base and slot must be given together"),
+                };
+                (Some(dir.join(a.path)), a.max_bytes, a.sfi_profile, base_slot)
+            }
+        };
         Ok(Suite {
             id: f.id,
             digest,
             contract_path: dir.join(&f.contract),
             binding_path: dir.join(&f.binding),
-            artifact_path: f.artifact.map(|a| dir.join(a.path)),
+            artifact_path,
+            max_bytes,
+            sfi_profile,
+            base_slot,
             dir,
             seed,
             boundary_product,
