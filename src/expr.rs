@@ -152,6 +152,9 @@ pub enum Expr {
     Count(String, Box<Expr>, Box<Expr>, Box<Expr>),
     /// Concatenation of the bytes body for i in [lo, hi).
     Join(String, Box<Expr>, Box<Expr>, Box<Expr>),
+    /// Bounded sequential fold: fold acc = init for var in lo..hi: body (Mukoz Enterprise).
+    #[cfg(feature = "enterprise")]
+    Fold(String, Box<Expr>, String, Box<Expr>, Box<Expr>, Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -217,6 +220,8 @@ impl fmt::Display for Expr {
             Expr::Forall(v, lo, hi, body) => write!(f, "(forall {v} in {lo}..{hi}: {body})"),
             Expr::Count(v, lo, hi, body) => write!(f, "(count {v} in {lo}..{hi}: {body})"),
             Expr::Join(v, lo, hi, body) => write!(f, "(join {v} in {lo}..{hi}: {body})"),
+            #[cfg(feature = "enterprise")]
+            Expr::Fold(acc, init, v, lo, hi, body) => write!(f, "(fold {acc} = {init} for {v} in {lo}..{hi}: {body})"),
         }
     }
 }
@@ -325,7 +330,7 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             i += 2;
             continue;
         }
-        let sym1 = ["(", ")", "[", "]", ",", ".", ":", "+", "-", "*", "&", "|", "^", "~"]
+        let sym1 = ["(", ")", "[", "]", ",", ".", ":", "=", "+", "-", "*", "&", "|", "^", "~"]
             .into_iter()
             .find(|s| s.starts_with(c));
         match sym1 {
@@ -512,6 +517,40 @@ impl Parser {
                 match id.as_str() {
                     "true" => return self.node(Expr::Lit(Value::Bool(true))),
                     "false" => return self.node(Expr::Lit(Value::Bool(false))),
+                    "fold" => {
+                        #[cfg(not(feature = "enterprise"))]
+                        return Err(
+                            "ENTERPRISE_FEATURE_REQUIRED: sequential `fold` expressions require Mukoz Enterprise (rebuild with `--features enterprise`; see LICENSE-ENTERPRISE.md)"
+                                .into(),
+                        );
+                        #[cfg(feature = "enterprise")]
+                        {
+                            let Some(Tok::Ident(acc)) = self.peek().cloned() else {
+                                return Err("expected accumulator variable after fold".into());
+                            };
+                            self.pos += 1;
+                            self.expect_sym("=")?;
+                            let init = self.expr()?;
+                            if !self.is_kw("for") {
+                                return Err("expected `for` in fold".into());
+                            }
+                            self.pos += 1;
+                            let Some(Tok::Ident(v)) = self.peek().cloned() else {
+                                return Err("expected loop variable after `for` in fold".into());
+                            };
+                            self.pos += 1;
+                            if !self.is_kw("in") {
+                                return Err("expected `in` in fold".into());
+                            }
+                            self.pos += 1;
+                            let lo = self.bitor()?;
+                            self.expect_sym("..")?;
+                            let hi = self.bitor()?;
+                            self.expect_sym(":")?;
+                            let body = self.expr()?;
+                            return self.node(Expr::Fold(acc, Box::new(init), v, Box::new(lo), Box::new(hi), Box::new(body)));
+                        }
+                    }
                     "forall" | "count" | "join" => {
                         let Some(Tok::Ident(v)) = self.peek().cloned() else {
                             return Err(format!("expected variable after {id}"));
@@ -613,12 +652,14 @@ pub fn typecheck(e: &Expr, cx: &CheckCtx) -> Result<Ty, String> {
     tc(e, cx, &mut locals)
 }
 
-fn tc(e: &Expr, cx: &CheckCtx, locals: &mut Vec<String>) -> Result<Ty, String> {
+pub(crate) fn tc(e: &Expr, cx: &CheckCtx, locals: &mut Vec<(String, Ty)>) -> Result<Ty, String> {
     match e {
         Expr::Path(p) => {
             let key = p.join(".");
-            if p.len() == 1 && locals.contains(&p[0]) {
-                return Ok(Ty::Bv(64));
+            if p.len() == 1 {
+                if let Some((_, t)) = locals.iter().rev().find(|(n, _)| *n == p[0]) {
+                    return Ok(*t);
+                }
             }
             cx.vars.get(&key).copied().ok_or_else(|| format!("unknown variable `{key}`"))
         }
@@ -667,7 +708,7 @@ fn tc(e: &Expr, cx: &CheckCtx, locals: &mut Vec<String>) -> Result<Ty, String> {
             let what = if matches!(e, Expr::Forall(..)) { "forall" } else { "count" };
             expect(tc(lo, cx, locals)?, Ty::Bv(64), &format!("{what} bound"))?;
             expect(tc(hi, cx, locals)?, Ty::Bv(64), &format!("{what} bound"))?;
-            locals.push(v.clone());
+            locals.push((v.clone(), Ty::Bv(64)));
             let t = tc(body, cx, locals);
             locals.pop();
             expect(t?, Ty::Bool, &format!("{what} body"))?;
@@ -676,17 +717,21 @@ fn tc(e: &Expr, cx: &CheckCtx, locals: &mut Vec<String>) -> Result<Ty, String> {
         Expr::Join(v, lo, hi, body) => {
             expect(tc(lo, cx, locals)?, Ty::Bv(64), "join bound")?;
             expect(tc(hi, cx, locals)?, Ty::Bv(64), "join bound")?;
-            locals.push(v.clone());
+            locals.push((v.clone(), Ty::Bv(64)));
             let t = tc(body, cx, locals);
             locals.pop();
             expect(t?, Ty::Bytes, "join body")?;
             Ok(Ty::Bytes)
         }
+        #[cfg(feature = "enterprise")]
+        Expr::Fold(acc, init, v, lo, hi, body) => {
+            crate::enterprise::expr_ext::tc_fold(acc, init, v, lo, hi, body, cx, locals)
+        }
         Expr::Call(name, args) => tc_call(name, args, cx, locals),
     }
 }
 
-fn expect(got: Ty, want: Ty, what: &str) -> Result<(), String> {
+pub(crate) fn expect(got: Ty, want: Ty, what: &str) -> Result<(), String> {
     if got == want { Ok(()) } else { Err(format!("{what} needs {want}, got {got}")) }
 }
 
@@ -697,7 +742,7 @@ fn int_arg(e: &Expr, what: &str) -> Result<u64, String> {
     }
 }
 
-fn tc_call(name: &str, args: &[Expr], cx: &CheckCtx, locals: &mut Vec<String>) -> Result<Ty, String> {
+fn tc_call(name: &str, args: &[Expr], cx: &CheckCtx, locals: &mut Vec<(String, Ty)>) -> Result<Ty, String> {
     let n = args.len();
     let arity = |k: usize| -> Result<(), String> {
         if n == k { Ok(()) } else { Err(format!("{name} takes {k} arguments, got {n}")) }
@@ -798,7 +843,13 @@ fn tc_call(name: &str, args: &[Expr], cx: &CheckCtx, locals: &mut Vec<String>) -
                 _ => Err(format!("addr(...) needs a region name; known regions: {:?}", cx.regions)),
             }
         }
-        _ => Err(format!("unknown function `{name}`")),
+        _ => {
+            #[cfg(feature = "enterprise")]
+            if let Some(r) = crate::enterprise::expr_ext::tc_call(name, args, cx, locals) {
+                return r;
+            }
+            Err(unknown_function(name))
+        }
     }
 }
 
@@ -843,8 +894,8 @@ fn short(s: String) -> String {
     if s.chars().count() <= MAX { s } else { s.chars().take(MAX).collect::<String>() + "…" }
 }
 
-fn explain(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, out: &mut Vec<(String, String)>, depth: usize) {
-    let val = |x: &Expr, locals: &mut Vec<(String, u64)>| match ev(x, cx, locals, &mut None) {
+fn explain(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, out: &mut Vec<(String, String)>, depth: usize) {
+    let val = |x: &Expr, locals: &mut Vec<(String, Value)>| match ev(x, cx, locals, &mut None) {
         Ok(v) => short(v.to_string()),
         Err(m) => format!("error: {m}"),
     };
@@ -868,7 +919,7 @@ fn explain(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, out: &mut Ve
             };
             let mut i = lo;
             while i < hi {
-                locals.push((v.clone(), i));
+                locals.push((v.clone(), Value::Bv(64, i)));
                 let r = ev(body, cx, locals, &mut None);
                 if !matches!(r, Ok(Value::Bool(true))) {
                     out.push((format!("witness: {v} (range {lo}..{hi})"), format!("{i} (0x{i:x})")));
@@ -905,9 +956,9 @@ fn explain(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, out: &mut Ve
     }
 }
 
-type Trace = Option<Vec<(String, String)>>;
+pub(crate) type Trace = Option<Vec<(String, String)>>;
 
-fn ev(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Trace) -> Result<Value, String> {
+pub(crate) fn ev(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, tr: &mut Trace) -> Result<Value, String> {
     let v = ev_inner(e, cx, locals, tr)?;
     if let Some(t) = tr.as_mut() {
         if !matches!(e, Expr::Lit(_) | Expr::Int(_)) && t.len() < 4096 {
@@ -917,7 +968,7 @@ fn ev(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Trace) -
     Ok(v)
 }
 
-fn bvs(v: &Value) -> Result<(u8, u64), String> {
+pub(crate) fn bvs(v: &Value) -> Result<(u8, u64), String> {
     match v {
         Value::Bv(w, x) => Ok((*w, *x)),
         _ => Err(format!("expected bitvector, got {}", v.ty())),
@@ -936,12 +987,12 @@ fn bytesv(v: &Value) -> Result<&[u8], String> {
     }
 }
 
-fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Trace) -> Result<Value, String> {
+fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, tr: &mut Trace) -> Result<Value, String> {
     match e {
         Expr::Path(p) => {
             if p.len() == 1 {
                 if let Some((_, v)) = locals.iter().rev().find(|(n, _)| *n == p[0]) {
-                    return Ok(Value::Bv(64, *v));
+                    return Ok(v.clone());
                 }
             }
             let key = p.join(".");
@@ -997,7 +1048,7 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Tr
             }
             let mut i = lo;
             while i < hi {
-                locals.push((v.clone(), i));
+                locals.push((v.clone(), Value::Bv(64, i)));
                 // Do not trace inside the loop body: only the overall result matters.
                 let r = ev(body, cx, locals, &mut None);
                 locals.pop();
@@ -1020,7 +1071,7 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Tr
             let mut out = Vec::new();
             let mut i = lo;
             while i < hi {
-                locals.push((v.clone(), i));
+                locals.push((v.clone(), Value::Bv(64, i)));
                 let r = ev(body, cx, locals, &mut None);
                 locals.pop();
                 out.extend_from_slice(bytesv(&r?)?);
@@ -1040,7 +1091,7 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Tr
             let mut n = 0u64;
             let mut i = lo;
             while i < hi {
-                locals.push((v.clone(), i));
+                locals.push((v.clone(), Value::Bv(64, i)));
                 let r = ev(body, cx, locals, &mut None);
                 locals.pop();
                 if boolv(&r?)? {
@@ -1049,6 +1100,10 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Tr
                 i += 1;
             }
             Ok(Value::Bv(64, n))
+        }
+        #[cfg(feature = "enterprise")]
+        Expr::Fold(acc, init, v, lo, hi, body) => {
+            crate::enterprise::expr_ext::ev_fold(acc, init, v, lo, hi, body, cx, locals, tr)
         }
         Expr::Call(name, args) => {
             if name == "ite" {
@@ -1081,6 +1136,14 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, u64)>, tr: &mut Tr
             call(name, &vals)
         }
     }
+}
+
+/// The error for a function this build does not have; the Enterprise builtins say so by name.
+fn unknown_function(name: &str) -> String {
+    if !cfg!(feature = "enterprise") && matches!(name, "f16_to_f32" | "i32_to_f32" | "f32_add" | "f32_mul" | "f32_close") {
+        return format!("ENTERPRISE_FEATURE_REQUIRED: IEEE-754 floating-point builtin `{name}` requires Mukoz Enterprise (rebuild with `--features enterprise`; see LICENSE-ENTERPRISE.md)");
+    }
+    format!("unknown function `{name}`")
 }
 
 fn call(name: &str, a: &[Value]) -> Result<Value, String> {
@@ -1170,7 +1233,13 @@ fn call(name: &str, a: &[Value]) -> Result<Value, String> {
             buf[..n].copy_from_slice(s);
             Ok(Value::Bv((n * 8) as u8, u64::from_le_bytes(buf)))
         }
-        _ => Err(format!("unknown function `{name}`")),
+        _ => {
+            #[cfg(feature = "enterprise")]
+            if let Some(r) = crate::enterprise::expr_ext::call(name, a) {
+                return r;
+            }
+            Err(unknown_function(name))
+        }
     }
 }
 
@@ -1275,5 +1344,18 @@ mod tests {
     fn precedence_not_binds_looser_than_eq() {
         let e = parse("not a == a").unwrap();
         assert!(matches!(e, Expr::Unary(UnOp::Not, _)));
+    }
+
+    #[cfg(not(feature = "enterprise"))]
+    #[test]
+    fn community_edition_reports_enterprise_feature_required() {
+        let err = parse("fold acc = bv32(0) for i in bv64(0)..bv64(4): acc").unwrap_err();
+        assert!(err.contains("ENTERPRISE_FEATURE_REQUIRED"), "{err}");
+        let tv = TypeEnv::new();
+        let cx = CheckCtx { vars: &tv, allow_addr: false, regions: &[] };
+        for expr_src in ["f16_to_f32(bv16(0x3c00))", "i32_to_f32(bv32(1))", "f32_add(bv32(0), bv32(0))", "f32_mul(bv32(0), bv32(0))", "f32_close(bv32(0), bv32(0), bv32(0))"] {
+            let err = typecheck(&parse(expr_src).unwrap(), &cx).unwrap_err();
+            assert!(err.contains("ENTERPRISE_FEATURE_REQUIRED"), "{expr_src}: {err}");
+        }
     }
 }

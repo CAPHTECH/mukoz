@@ -57,6 +57,7 @@ pub enum Exit {
     Killed,
 }
 
+#[cfg(target_os = "linux")]
 fn write_file(path: &str, s: &str) -> bool {
     let Ok(c) = CString::new(path) else { return false };
     unsafe {
@@ -70,6 +71,7 @@ fn write_file(path: &str, s: &str) -> bool {
     }
 }
 
+#[cfg(target_os = "linux")]
 fn setrl(res: libc::__rlimit_resource_t, v: Option<u64>) -> bool {
     match v {
         None => true,
@@ -78,6 +80,7 @@ fn setrl(res: libc::__rlimit_resource_t, v: Option<u64>) -> bool {
 }
 
 /// Close every fd from 3 up except those listed (close_range, Linux 5.9+; a loop otherwise).
+#[cfg(target_os = "linux")]
 fn close_fds_except(keep: &[i32]) {
     let mut k: Vec<u32> = keep.iter().filter(|&&f| f >= 3).map(|&f| f as u32).collect();
     k.sort();
@@ -100,6 +103,7 @@ fn close_fds_except(keep: &[i32]) {
 
 /// Enter the sandbox in the current (already forked) process. Returns false if a step failed;
 /// the caller must then exit without running the payload. `keep` lists fds to leave open.
+#[cfg(target_os = "linux")]
 fn enter(sb: &Sandbox, keep: &[i32]) -> bool {
     unsafe {
         let uid = libc::getuid();
@@ -138,12 +142,14 @@ fn enter(sb: &Sandbox, keep: &[i32]) -> bool {
 /// value is the exit code. On timeout the whole process group (and the PID namespace) is killed.
 /// `keep` lists fds the payload needs (e.g. a result pipe). Exit code 125 means the sandbox
 /// could not be entered (the payload did not run).
+#[cfg(target_os = "linux")]
 pub fn run<F: FnOnce() -> i32>(sb: &Sandbox, wall_ms: u64, keep: &[i32], payload: F) -> Exit {
     run_tick(sb, wall_ms, keep, payload, &mut || false)
 }
 
 /// `run` with `tick` called in the parent while it waits (e.g. to move pipe data); when `tick`
 /// returns true the child's process group is killed and the result is `Exit::Killed`.
+#[cfg(target_os = "linux")]
 pub fn run_tick<F: FnOnce() -> i32>(sb: &Sandbox, wall_ms: u64, keep: &[i32], payload: F, tick: &mut dyn FnMut() -> bool) -> Exit {
     let mut st = [0i32; 2];
     unsafe {
@@ -264,7 +270,10 @@ fn tmpdir(tag: &str) -> PathBuf {
 
 pub fn rand_u64() -> u64 {
     let mut b = [0u8; 8];
+    #[cfg(target_os = "linux")]
     unsafe { libc::getrandom(b.as_mut_ptr() as *mut _, 8, 0) };
+    #[cfg(not(target_os = "linux"))]
+    unsafe { libc::arc4random_buf(b.as_mut_ptr() as *mut _, 8) };
     u64::from_le_bytes(b)
 }
 
@@ -272,10 +281,12 @@ pub fn make_trial_dir(tag: &str) -> PathBuf {
     tmpdir(tag)
 }
 
+#[cfg(target_os = "linux")]
 fn cap(ok: bool, how: &str) -> Value {
     json!({ "confirmed": ok, "how": how })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_network() -> Value {
     let check = || unsafe {
         let s = libc::socket(libc::AF_INET, libc::SOCK_DGRAM, 0);
@@ -293,10 +304,12 @@ fn probe_network() -> Value {
 
 /// A capability is confirmed only when the restricted run blocked the access and an otherwise
 /// identical control run without the restriction reached it (so the check itself can see it).
+#[cfg(target_os = "linux")]
 fn controlled(restricted_ok: bool, control_reached: bool, how: &str, control: &str) -> Value {
     json!({ "confirmed": restricted_ok && control_reached, "how": how, "control": control, "restricted_blocked": restricted_ok, "control_reached": control_reached })
 }
 
+#[cfg(target_os = "linux")]
 fn probe_fs() -> Value {
     let d = tmpdir("probe-fs");
     let check = || unsafe {
@@ -310,6 +323,7 @@ fn probe_fs() -> Value {
     controlled(on == Exit::Code(0), off == Exit::Code(1), "user+mount namespace and chroot into an empty directory: /etc/passwd and /proc were unreachable", "both were readable without the chroot")
 }
 
+#[cfg(target_os = "linux")]
 fn probe_rlimits() -> Value {
     let d = tmpdir("probe-rl");
     let check = || unsafe {
@@ -331,12 +345,14 @@ fn probe_rlimits() -> Value {
     controlled(on == Exit::Code(0), off == Exit::Code(1), "setrlimit: a write past RLIMIT_FSIZE was cut at the limit and RLIMIT_CPU read back", "the same write went through whole without the limits")
 }
 
+#[cfg(target_os = "linux")]
 fn probe_descendants() -> Value {
     let on = descendant_dies(true);
     let off = descendant_dies(false);
     controlled(on, !off, "PID namespace: a sleeping grandchild died when the sandbox init exited", "without the PID namespace the grandchild outlived its parent")
 }
 
+#[cfg(target_os = "linux")]
 fn descendant_dies(pid_ns: bool) -> bool {
     let mut p = [0i32; 2];
     unsafe { libc::pipe(p.as_mut_ptr()) };
@@ -378,6 +394,7 @@ fn descendant_dies(pid_ns: bool) -> bool {
     e == Exit::Code(0) && eof
 }
 
+#[cfg(target_os = "linux")]
 fn probe_credentials() -> Value {
     let mut p = [0i32; 2];
     unsafe { libc::pipe(p.as_mut_ptr()) };
@@ -396,6 +413,7 @@ fn probe_credentials() -> Value {
     cap(e == Exit::Code(0), "the environment was empty and an inherited descriptor was closed inside the sandbox")
 }
 
+#[cfg(target_os = "linux")]
 fn probe_seccomp_strict() -> Value {
     let on = run(&Sandbox::default(), 3000, &[], || unsafe {
         if libc::prctl(libc::PR_SET_SECCOMP, libc::SECCOMP_MODE_STRICT as libc::c_ulong) != 0 {
@@ -411,6 +429,7 @@ fn probe_seccomp_strict() -> Value {
     controlled(on == Exit::Signal(libc::SIGKILL), off == Exit::Code(1), "seccomp strict mode: a getpid after it killed the process", "the same getpid returned normally without it")
 }
 
+#[cfg(target_os = "linux")]
 fn probe_memfd_seal() -> Value {
     unsafe {
         let fd = libc::memfd_create(c"mukoz-probe".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING);
@@ -443,20 +462,19 @@ pub fn host_id() -> String {
 /// Try every capability on this host (docs/02 2.5, docs/08 8.3).
 pub fn probe() -> Value {
     let linux = cfg!(target_os = "linux");
-    let caps = if linux {
-        json!({
-            "process_isolation": cap(true, "fork; the payload runs in its own process group"),
-            "network_restriction": probe_network(),
-            "filesystem_restriction": probe_fs(),
-            "resource_limits": probe_rlimits(),
-            "descendant_process_control": probe_descendants(),
-            "credential_isolation": probe_credentials(),
-            "artifact_immutability": probe_memfd_seal(),
-            "seccomp_strict": probe_seccomp_strict(),
-        })
-    } else {
-        json!({})
-    };
+    #[cfg(target_os = "linux")]
+    let caps = json!({
+        "process_isolation": cap(true, "fork; the payload runs in its own process group"),
+        "network_restriction": probe_network(),
+        "filesystem_restriction": probe_fs(),
+        "resource_limits": probe_rlimits(),
+        "descendant_process_control": probe_descendants(),
+        "credential_isolation": probe_credentials(),
+        "artifact_immutability": probe_memfd_seal(),
+        "seccomp_strict": probe_seccomp_strict(),
+    });
+    #[cfg(not(target_os = "linux"))]
+    let caps = json!({});
     let ok = |k: &str| caps[k]["confirmed"].as_bool().unwrap_or(false);
     let host_isa = std::env::consts::ARCH;
     let trial = ["network_restriction", "filesystem_restriction", "resource_limits", "descendant_process_control", "credential_isolation"].iter().all(|k| ok(k));

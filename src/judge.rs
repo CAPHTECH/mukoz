@@ -125,8 +125,11 @@ pub fn judge_case(contract: &Contract, binding: &Binding, case: &Case, obs: &Obs
         let changed: Vec<String> = info
             .callee_saved
             .iter()
-            .filter(|r| obs.regs_in.get(**r) != obs.regs_out.get(**r))
-            .map(|r| format!("{r}: 0x{:x} -> 0x{:x}", obs.regs_in[*r], obs.regs_out[*r]))
+            .filter_map(|r| {
+                let hex = |v: Option<&u64>| v.map_or("missing".to_string(), |x| format!("0x{x:x}"));
+                let (a, b) = (obs.regs_in.get(*r), obs.regs_out.get(*r));
+                (a != b).then(|| format!("{r}: {} -> {}", hex(a), hex(b)))
+            })
             .collect();
         let mut c = if changed.is_empty() {
             claim("machine.abi.callee_saved", SatisfiedInScope, None)

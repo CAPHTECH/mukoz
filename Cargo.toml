@@ -2,6 +2,8 @@
 name = "mukoz"
 version = "0.1.0"
 edition = "2024"
+# Default build (`default = ["disasm"]`) is 100% MIT OR Apache-2.0.
+# Enabling `--features enterprise` compiles `enterprise/` under `LICENSE-ENTERPRISE.md`.
 license = "MIT OR Apache-2.0"
 description = "Checks executable artifacts (binaries, machine-code routines) against written contracts and reports counterexamples and scope"
 readme = "README.md"
@@ -22,6 +24,9 @@ capstone = { version = "=0.14.0", optional = true }
 # Disassembly in `show --disasm` (diagnostics only: verdicts never depend on it, docs/09 9.7).
 default = ["disasm"]
 disasm = ["dep:capstone"]
+# Mukoz Enterprise features (`enterprise/`): sequential `fold`, IEEE-754 builtins, and code-coverage
+# / unexercised-path audit. Governed by `LICENSE-ENTERPRISE.md`.
+enterprise = []
 
 [workspace]
 # mukoz runs its emulator as a child process over the mukoz-emu/1 protocol and links neither.

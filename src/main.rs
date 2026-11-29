@@ -1,5 +1,9 @@
 //! `mukoz` CLI (docs/07). Every command prints one JSON envelope.
 
+#[cfg(feature = "enterprise")]
+#[path = "../enterprise/mod.rs"]
+mod enterprise;
+
 mod emu;
 mod image;
 mod expr;
@@ -15,6 +19,11 @@ mod run;
 mod show;
 mod spec;
 mod store;
+
+#[cfg(feature = "enterprise")]
+pub const EDITION: &str = "enterprise";
+#[cfg(not(feature = "enterprise"))]
+pub const EDITION: &str = "community";
 
 use judge::Admission;
 use serde_json::json;
@@ -260,6 +269,7 @@ fn real_main() -> i32 {
                     json!({
                         "host": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
                         "mukoz": run::EVALUATOR_VERSION,
+                        "edition": EDITION,
                         "probe": st.get_host("probe").unwrap_or(json!(null)),
                         "engine_qualification": quals,
                         "targets": {

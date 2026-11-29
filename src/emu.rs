@@ -51,7 +51,10 @@ pub fn isa_info(isa: Isa) -> IsaInfo {
         Isa::Aarch64 => IsaInfo {
             args: &["x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7"],
             results: &["x0", "x1"],
-            callee_saved: &["x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29"],
+            callee_saved: &[
+                "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29",
+                "d8", "d9", "d10", "d11", "d12", "d13", "d14", "d15",
+            ],
             gprs: &[
                 "x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "x16",
                 "x17", "x18", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28", "x29",
@@ -282,6 +285,9 @@ pub struct Observation {
     pub regions_out: BTreeMap<String, Vec<u8>>,
     pub recent: Vec<Insn>,
     pub instructions: u64,
+    /// Every distinct instruction executed: (address, size).
+    #[cfg_attr(not(feature = "enterprise"), allow(dead_code))]
+    pub visited: Vec<(u64, u64)>,
     pub process: Option<ProcOut>,
     pub monitors: BTreeMap<String, MonStats>,
 }
@@ -645,6 +651,9 @@ pub fn routine_setup(binding: &Binding, case: &Case, vary_placement: bool) -> Re
     for g in info.gprs {
         regs_in.insert(g.to_string(), filler.next());
     }
+    for c in info.callee_saved {
+        regs_in.entry(c.to_string()).or_insert_with(|| filler.next());
+    }
     let cx = EvalCtx { vars: &case.values, region_addrs: &addrs };
     for (reg, e) in &binding.arguments {
         let v = match expr::eval(e, &cx).map_err(|m| format!("argument {reg}: {m}"))? {
@@ -677,6 +686,7 @@ fn setup_err(e: String) -> Observation {
         regions_out: BTreeMap::new(),
         recent: Vec::new(),
         instructions: 0,
+        visited: Vec::new(),
         process: None,
         monitors: BTreeMap::new(),
     }
@@ -1048,6 +1058,11 @@ impl Executor<'_> {
         let count = end["count"].as_u64().unwrap_or(0);
         let elapsed_ms = end["elapsed_ms"].as_u64().unwrap_or(0);
         let ring: Vec<(u64, usize)> = end["ring"].as_array().map(|a| a.iter().map(|x| (x[0].as_u64().unwrap_or(0), x[1].as_u64().unwrap_or(0) as usize)).collect()).unwrap_or_default();
+        let Some(visited) = end["visited"].as_array().map(|a| a.iter().map(|x| (x[0].as_u64().unwrap_or(0), x[1].as_u64().unwrap_or(0))).collect::<Vec<_>>()) else {
+            let why = "emulator: end event without `visited`".to_string();
+            r.broken = Some(why.clone());
+            return Err(why);
+        };
         let last = ring.last().map(|(a, _)| *a);
         let opt_loc = |v: &J| v.as_u64().map(loc);
         let engine_stop = match end["stop"]["kind"].as_str() {
@@ -1106,6 +1121,11 @@ impl Executor<'_> {
         };
 
         let mut names: Vec<&str> = info.gprs.to_vec();
+        for c in info.callee_saved {
+            if !names.contains(c) {
+                names.push(c);
+            }
+        }
         match isa {
             Isa::X86_64 => names.push("rflags"),
             Isa::Aarch64 => names.push("x30"),
@@ -1129,7 +1149,18 @@ impl Executor<'_> {
             syscalls: p.log.clone(),
             syscall_count: p.count,
         });
-        Ok(Observation { stop, regs_in, regs_out, flags_out, regions_out, recent, instructions: count, process: process_out, monitors: ms.stats })
+        Ok(Observation {
+            stop,
+            regs_in,
+            regs_out,
+            flags_out,
+            regions_out,
+            recent,
+            instructions: count,
+            visited,
+            process: process_out,
+            monitors: ms.stats,
+        })
     }
 }
 

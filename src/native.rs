@@ -229,6 +229,7 @@ pub fn run(image: &Image, binding: &Binding, case: &Case, vary_placement: bool, 
         regions_out: BTreeMap::new(),
         recent: Vec::new(),
         instructions: 0,
+        visited: Vec::new(),
         process: None,
         monitors: BTreeMap::new(),
     };
@@ -436,5 +437,5 @@ fn run_x86(image: &Image, binding: &Binding, _case: &Case, rs: crate::emu::Routi
             off += r.size as usize;
         }
     }
-    NativeRun { obs: Observation { stop, regs_in: rs.regs_in, regs_out, flags_out, regions_out, recent: Vec::new(), instructions: 0, process: None, monitors: BTreeMap::new() }, applied_isolation: applied }
+    NativeRun { obs: Observation { stop, regs_in: rs.regs_in, regs_out, flags_out, regions_out, recent: Vec::new(), instructions: 0, visited: Vec::new(), process: None, monitors: BTreeMap::new() }, applied_isolation: applied }
 }

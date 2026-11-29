@@ -77,6 +77,14 @@ fn reg_id(isa: Isa, name: &str) -> Option<i32> {
             "nzcv" => RegisterARM64::NZCV.into(),
             "x29" => RegisterARM64::X29.into(),
             "x30" => RegisterARM64::X30.into(),
+            "d8" => RegisterARM64::D8.into(),
+            "d9" => RegisterARM64::D9.into(),
+            "d10" => RegisterARM64::D10.into(),
+            "d11" => RegisterARM64::D11.into(),
+            "d12" => RegisterARM64::D12.into(),
+            "d13" => RegisterARM64::D13.into(),
+            "d14" => RegisterARM64::D14.into(),
+            "d15" => RegisterARM64::D15.into(),
             _ => {
                 let n: i32 = name.strip_prefix('x')?.parse().ok()?;
                 if !(0..=28).contains(&n) {
@@ -112,6 +120,7 @@ struct State {
     stop: Option<Value>,
     count: u64,
     ring: VecDeque<(u64, u32)>,
+    visited: HashSet<(u64, u32)>,
     breaks: HashSet<u64>,
 }
 
@@ -234,7 +243,7 @@ fn run(io: Io, spec: &Value) -> Io {
             return io;
         }
     };
-    let st = Rc::new(RefCell::new(State { io, isa, stop: None, count: 0, ring: VecDeque::with_capacity(RING), breaks: HashSet::new() }));
+    let st = Rc::new(RefCell::new(State { io, isa, stop: None, count: 0, ring: VecDeque::with_capacity(RING), visited: HashSet::new(), breaks: HashSet::new() }));
     let r = run_inner(isa, spec, &st);
     let st = match Rc::try_unwrap(st) {
         Ok(c) => c.into_inner(),
@@ -319,6 +328,7 @@ fn run_inner(isa: Isa, spec: &Value, st: &Rc<RefCell<State>>) -> Result<(), Stri
                 }
             }
             s.count += 1;
+            s.visited.insert((addr, size));
             if s.ring.len() == RING {
                 s.ring.pop_front();
             }
@@ -395,6 +405,8 @@ fn run_inner(isa: Isa, spec: &Value, st: &Rc<RefCell<State>>) -> Result<(), Stri
     let pc = uc.pc_read().unwrap_or(0);
     let sp = uc.reg_read(sp_id).unwrap_or(0);
     let mut s = st.borrow_mut();
+    let mut visited: Vec<(u64, u32)> = s.visited.iter().copied().collect();
+    visited.sort_unstable();
     let end = json!({
         "event": "end",
         "stop": s.stop,
@@ -404,6 +416,7 @@ fn run_inner(isa: Isa, spec: &Value, st: &Rc<RefCell<State>>) -> Result<(), Stri
         "count": s.count,
         "elapsed_ms": elapsed,
         "ring": s.ring.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
+        "visited": visited.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
     });
     s.io.send(&end);
     serve(&mut uc, &mut s, false);

@@ -103,6 +103,7 @@ pub fn executable(binding: &Binding, image: &Image, artifact: &[u8]) -> Vec<u8> 
     wrap_elf(binding.target.isa, image.entry, &segs)
 }
 
+#[cfg(target_os = "linux")]
 fn sealed_memfd(bytes: &[u8]) -> Result<i32, String> {
     unsafe {
         let fd = libc::memfd_create(c"mukoz-subject".as_ptr(), libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING);
@@ -162,7 +163,7 @@ pub struct ProcRun {
 }
 
 fn blank(stop: Stop) -> Observation {
-    Observation { stop, regs_in: BTreeMap::new(), regs_out: BTreeMap::new(), flags_out: 0, regions_out: BTreeMap::new(), recent: Vec::new(), instructions: 0, process: None, monitors: BTreeMap::new() }
+    Observation { stop, regs_in: BTreeMap::new(), regs_out: BTreeMap::new(), flags_out: 0, regions_out: BTreeMap::new(), recent: Vec::new(), instructions: 0, visited: Vec::new(), process: None, monitors: BTreeMap::new() }
 }
 
 fn stream_cap(binding: &Binding, contract: &Contract, which: &str) -> usize {
@@ -180,6 +181,12 @@ pub fn run(exe: &[u8], contract: &Contract, binding: &Binding, case: &Case, wall
     }
 }
 
+#[cfg(not(target_os = "linux"))]
+fn run_inner(_exe: &[u8], _contract: &Contract, _binding: &Binding, _case: &Case, _wall_ms: u64) -> Result<ProcRun, String> {
+    Err("native-process is only supported on Linux".into())
+}
+
+#[cfg(target_os = "linux")]
 fn run_inner(exe: &[u8], contract: &Contract, binding: &Binding, case: &Case, wall_ms: u64) -> Result<ProcRun, String> {
     let p = binding.process.as_ref().ok_or("process binding without [process]")?;
     let empty = BTreeMap::new();

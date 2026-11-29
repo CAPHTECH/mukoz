@@ -8,7 +8,7 @@ ranges it is given, and asks the client what to do at system calls, interrupts a
 
 Numbers are unsigned 64-bit JSON integers. Byte strings are lowercase hex (`"hex": "c3"`).
 Registers are named: x86-64 `rax rbx rcx rdx rsi rdi rbp rsp r8`–`r15 rip rflags`; AArch64
-`x0`–`x30 sp pc nzcv`.
+`x0`–`x30 sp pc nzcv d8`–`d15`.
 
 ## Session
 
@@ -80,7 +80,7 @@ Machine operations ignore `allowed`: they are the client's own accesses.
 ## End of a run
 
 ```json
-{"event":"end","stop":null,"error":null,"pc":…,"sp":…,"count":3,"elapsed_ms":0,"ring":[[addr,size],…]}
+{"event":"end","stop":null,"error":null,"pc":…,"sp":…,"count":3,"elapsed_ms":0,"ring":[[addr,size],…],"visited":[[addr,size],…]}
 ```
 
 | Field | Meaning |
@@ -91,6 +91,7 @@ Machine operations ignore `allowed`: they are the client's own accesses.
 | `count` | Instructions executed. |
 | `elapsed_ms` | Wall-clock time of the run. |
 | `ring` | The last 64 instructions executed (address, size), oldest first. |
+| `visited` | Every distinct instruction executed in the run (address, size), sorted. Required: a client may treat an end event without it as a protocol error. |
 
 When `stop` and `error` are both null, the run reached `until`, or the budget or the time limit
 ended it (compare `count` with `insn_limit` and `elapsed_ms` with `timeout_ms`).

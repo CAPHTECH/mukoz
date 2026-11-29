@@ -28,7 +28,10 @@ mod sleigh {
 }
 
 const PROTOCOL: &str = "mukoz-emu/1";
-const ENGINE: &str = "icicle-emu git 3292602fd485 (interpreter; SLEIGH specs from icicle-emu/ghidra 50230050fa58)";
+/// `community` or `enterprise` (build.rs, from the `enterprise` feature).
+const EDITION: &str = env!("MUKOZ_EDITION");
+/// The SLEIGH tree under `sleigh/` (or `enterprise/sleigh/`) is modified from upstream, so its digest is part of the identity.
+const ENGINE: &str = concat!("icicle-emu git 3292602fd485 (interpreter, ", env!("MUKOZ_EDITION"), " edition; SLEIGH specs derived from icicle-emu/ghidra 50230050fa58, sleigh tree fnv64 ", env!("SLEIGH_DIGEST"), ")");
 const RING: usize = 64;
 /// Exception values marking a stop requested by this program's own hooks, and a jump the client
 /// made during a break event (resumed at the new pc).
@@ -105,6 +108,9 @@ impl Regs {
                 for i in 0..=30 {
                     named.insert(format!("x{i}"), var(&format!("x{i}"))?);
                 }
+                for i in 8..=15 {
+                    named.insert(format!("d{i}"), var(&format!("d{i}"))?);
+                }
                 named.insert("sp".into(), var("sp")?);
                 (&[(31, "NG"), (30, "ZR"), (29, "CY"), (28, "OV")], 0, "sp")
             }
@@ -168,6 +174,7 @@ struct State {
     stop: Option<Value>,
     count: u64,
     ring: VecDeque<(u64, u32)>,
+    visited: HashSet<(u64, u32)>,
     breaks: HashSet<u64>,
     /// Instruction lengths, from the instruction markers of lifted code.
     lens: HashMap<u64, u32>,
@@ -411,6 +418,7 @@ fn build(isa: Isa, processors: &std::path::Path, st: &Rc<RefCell<State>>) -> Res
                 return halt(cpu);
             }
             s.count += 1;
+            s.visited.insert((addr, len));
             if s.ring.len() == RING {
                 s.ring.pop_front();
             }
@@ -544,6 +552,7 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
         s.stop = None;
         s.count = 0;
         s.ring.clear();
+        s.visited.clear();
         s.lens.clear();
         s.last_access = None;
         s.ticks = 0;
@@ -699,6 +708,8 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
     let pc = vm.cpu.read_pc();
     let sp = vm.cpu.read_reg(regs.sp);
     let mut s = st.borrow_mut();
+    let mut visited: Vec<(u64, u32)> = s.visited.iter().copied().collect();
+    visited.sort_unstable();
     let end = json!({
         "event": "end",
         "stop": s.stop,
@@ -708,6 +719,7 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
         "count": s.count,
         "elapsed_ms": elapsed,
         "ring": s.ring.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
+        "visited": visited.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
     });
     s.io.send(&end);
     serve(&mut vm.cpu, &mut s, &regs, false);
@@ -725,6 +737,7 @@ fn main() {
         stop: None,
         count: 0,
         ring: VecDeque::with_capacity(RING),
+        visited: HashSet::new(),
         breaks: HashSet::new(),
         lens: HashMap::new(),
         allowed: Vec::new(),
@@ -740,7 +753,7 @@ fn main() {
     loop {
         let m = st.borrow_mut().io.recv();
         match m["op"].as_str().unwrap_or("") {
-            "hello" => st.borrow_mut().io.send(&json!({ "protocol": PROTOCOL, "program": env!("CARGO_PKG_NAME"), "engine": ENGINE, "version": env!("CARGO_PKG_VERSION") })),
+            "hello" => st.borrow_mut().io.send(&json!({ "protocol": PROTOCOL, "program": env!("CARGO_PKG_NAME"), "edition": EDITION, "engine": ENGINE, "version": env!("CARGO_PKG_VERSION") })),
             "run" => {
                 let isa = match m["isa"].as_str() {
                     Some("x86_64") => Isa::X86_64,

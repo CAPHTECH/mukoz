@@ -508,6 +508,7 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
                 regions_out: Default::default(),
                 recent: Vec::new(),
                 instructions: 0,
+                visited: Vec::new(),
                 process: None,
                 monitors: Default::default(),
             },
@@ -690,10 +691,20 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
             );
         }
     }
+    // Code coverage & unexercised-path security audit (Mukoz Enterprise; observed by the emulator's instruction hook).
+    #[cfg(feature = "enterprise")]
+    let (coverage, warnings) = if emulated {
+        crate::enterprise::coverage::compute_coverage(&l, &observations)
+    } else {
+        (json!(null), Vec::new())
+    };
+    #[cfg(not(feature = "enterprise"))]
+    let (coverage, warnings) = (json!(null), Vec::<String>::new());
     let data = json!({
         "run_id": run_id,
         "execution": "completed",
         "assessment": {
+            "edition": crate::EDITION,
             "admission": admission,
             "reasons": reasons,
             "context_match": true,
@@ -725,6 +736,8 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
             },
             "limitations": limitations,
         },
+        "coverage": coverage,
+        "warnings": warnings,
         "claims": summaries,
         "findings": findings,
     });

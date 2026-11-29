@@ -17,8 +17,10 @@ icicle-emu is MIT OR Apache-2.0 (its crates carry no `license` field; the reposi
 LICENCE-MIT and LICENCE-APACHE and its README states the dual license). Every other dependency is
 under permissive licenses (`cargo metadata`; `r-efi` offers MIT or Apache-2.0 among its options).
 The processor specifications in [sleigh/](sleigh/) are 38 files
-copied unchanged from the icicle-emu fork of Ghidra (commit
-`50230050fa58bd40d5a96cab9c167fc55bc92a76`, the commit icicle-emu's Dockerfile pins) and are
+copied from the icicle-emu fork of Ghidra (commit
+`50230050fa58bd40d5a96cab9c167fc55bc92a76`, the commit icicle-emu's Dockerfile pins); two of
+them, `AARCH64base.sinc` (32-bit sign-extending byte/halfword loads) and `AARCH64neon.sinc`
+(`EOR3`), carry fixes that each file's header states. They are
 licensed under the Apache License 2.0 ([sleigh/LICENSE](sleigh/LICENSE),
 [sleigh/NOTICE](sleigh/NOTICE)). They are embedded in the binary, so a binary distribution
 carries the Apache-2.0 license and the NOTICE.

@@ -175,6 +175,13 @@ pub fn collect_paths(e: &expr::Expr, out: &mut Vec<String>) {
             collect_paths(b, out);
             collect_paths(c, out);
         }
+        #[cfg(feature = "enterprise")]
+        Fold(_, init, _, lo, hi, body) => {
+            collect_paths(init, out);
+            collect_paths(lo, out);
+            collect_paths(hi, out);
+            collect_paths(body, out);
+        }
     }
 }
 

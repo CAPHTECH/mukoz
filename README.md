@@ -502,8 +502,14 @@ Requirements:
 - Network access for the first build. icicle-emu is a git dependency pinned to one commit.
 
 ```sh
-cargo build --release                   # mukoz and mukoz-emu-icicle
-cargo build --release -p mukoz-emu      # optional: the Unicorn emulator (GPL)
+# Community Core (100% MIT OR Apache-2.0):
+cargo build --release
+
+# Mukoz Enterprise (adds AArch64 SIMD/Crypto/FP SLEIGH pack, `fold` & IEEE-754 builtins, and code-coverage audit; see LICENSE-ENTERPRISE.md):
+cargo build --release --features enterprise -p mukoz -p mukoz-emu-icicle
+
+# Optional Unicorn emulator (GPL-2.0-or-later, separate process):
+cargo build --release -p mukoz-emu
 ```
 
 `--no-default-features` builds `mukoz` without Capstone. Only `show --disasm` changes.
@@ -566,16 +572,25 @@ Each chapter says what is implemented and what is design only.
 
 ## Contributing, security, license
 
-- **Contributing.** We do not accept pull requests at this time. Bug reports are welcome as
-  issues ([CONTRIBUTING.md](CONTRIBUTING.md)).
+- **Contributing.** We do not accept unsolicited pull requests at this time. Bug reports are welcome
+  as issues ([CONTRIBUTING.md](CONTRIBUTING.md); future external contributions will require
+  [CLA.md](CLA.md)).
 - **Security.** Report vulnerabilities privately ([SECURITY.md](SECURITY.md)).
-- **License.**
-  - Mukoz (this repository, except `emu/`) is licensed under either the MIT license
+- **License (Open Core).**
+  - **Mukoz Community Core** (this repository outside `enterprise/`, `emu-icicle/enterprise/`, and
+    `emu/` — built by default via `cargo build --release`) is licensed under either the MIT license
     ([LICENSE-MIT](LICENSE-MIT)) or the Apache License 2.0 ([LICENSE-APACHE](LICENSE-APACHE)), at
     your option. Copyright (c) 2026 CAPH TECH Inc.
+  - **Mukoz Enterprise** (`enterprise/` and `emu-icicle/enterprise/` — enabled via
+    `--features enterprise`) is licensed under [LICENSE-ENTERPRISE.md](LICENSE-ENTERPRISE.md):
+    free for noncommercial/academic use (`PolyForm-Noncommercial-1.0.0`), 32-day enterprise PoC
+    trials (`PolyForm-Free-Trial-1.0.0`), and small businesses (< 50 workers and < ¥500M JPY /
+    $5M USD annual revenue); paid commercial subscription required for mid/large enterprise
+    production use. See [MONETIZATION.md](MONETIZATION.md) for architecture and tier details.
   - `mukoz-emu-icicle` embeds Ghidra processor specifications under the Apache License 2.0
     ([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
-    [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE)).
+    [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE), and
+    [emu-icicle/enterprise/NOTICE](emu-icicle/enterprise/NOTICE)).
   - `mukoz-emu` ([emu/](emu/)) links Unicorn and is licensed under the GPL, version 2 or later
     ([emu/LICENSE](emu/LICENSE)). It is built only on request. It is a separate program: `mukoz`
     talks to it over the documented protocol, and neither links the other.
