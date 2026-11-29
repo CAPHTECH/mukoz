@@ -55,7 +55,7 @@ A specification that violates a constraint is rejected at plan creation as `PLAT
 
 - `emu` means "if the engine supports it". What can actually be used is decided by the capability check on the host (§2.5).
 - For process targets in the `emu` cells, this holds only when the effect model of that OS is implemented. The Windows effect model is out of the initial scope (chapter 05 §5.6).
-- This table is a design-time expectation; nothing other than `linux-x86_64` has been tried.
+- This table is a design-time expectation; nothing other than `linux-x86_64` has been tried. Since 2026-11-29, `aarch64` routines also run natively on `macos-aarch64` (ADR-27); this was tried on the development Mac only, and that host stays Tier 3 until CI runs it.
 
 ## 2.5 Capability check and matching
 

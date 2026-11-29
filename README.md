@@ -108,7 +108,8 @@ it is not a substitute for review or testing of software you ship.
 | Host | Status |
 |---|---|
 | Linux x86-64 | Tier 1: the acceptance criteria in [docs/09 §9.8](docs/09-implementation-plan.md) pass (`tools/tier1.py`) |
-| macOS, Linux AArch64, Windows | Not built or tested |
+| macOS arm64 | Built and tested on a developer Mac only (not in CI): emulated, and `native-routine` for AArch64 routines under Seatbelt ([docs/08 §8.4](docs/08-security.md)) <!-- TODO(lead): confirm after WS1 merges --> |
+| Linux AArch64, Windows | Not built or tested |
 
 What works on a Linux x86-64 host:
 
@@ -116,11 +117,11 @@ What works on a Linux x86-64 host:
 |---|---|
 | Targets | x86-64 and AArch64 machine-code routines (SysV, AAPCS64, Apple arm64 ABI); static Linux ELF processes (x86-64, AArch64); Mach-O arm64 executables (`darwin-stdio/1`); functions of ELF relocatable objects; programs split into modules (link files with boundary monitors) |
 | Executors | `emulated` (a separate emulator program, qualified on each host by known-answer tests); `native-routine` and `native-process` (the real CPU and kernel, inside a sandbox, only where an owner policy allows); differential tests between emulated and native execution |
-| Commands | `check`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check` |
+| Commands | `check`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check`, `sfi`, `optimize`, `probe-silicon` |
 
 Not implemented:
 
-- macOS, Windows and Linux AArch64 hosts;
+- native execution on macOS other than AArch64 routines; Windows and Linux AArch64 hosts;
 - dynamic linking, PIE and PE files;
 - JSON-RPC.
 
@@ -290,6 +291,12 @@ wall_ms_per_case = 1000
 The same contract has bindings for AArch64 (AAPCS64 and the Apple arm64 ABI) in the same
 directory.
 
+The suite's `[artifact]` can also limit the artifact before any case runs: `max_bytes`,
+`sfi_profile` (an AArch64 instruction-subset policy), and `base` with `slot = { offset, len }`
+(the artifact must equal a prebuilt file outside the slot). A binding's `[[patch]]` entries patch
+instruction fields of a template per case from contract inputs. See
+[docs/04 §4.10](docs/04-contract-language.md).
+
 **Memory.** A routine that reads and writes memory declares regions. Mukoz places each region,
 fills it, passes its address, and stops on any access outside the declared regions or rights.
 From `examples/copy/`:
@@ -426,7 +433,8 @@ These run the subject on the host CPU and kernel. They run only when an owner's 
 
 The host probe must also confirm every isolation capability that the matching policy entry
 requires. The capabilities are user, network and PID namespaces, chroot, resource limits, and
-seccomp for routines. A digest entry may require none, so write the policy deliberately.
+seccomp for routines (on macOS: Seatbelt deny-default, closed file descriptors and resource
+limits, [docs/08 §8.4](docs/08-security.md)). A digest entry may require none, so write the policy deliberately.
 
 Without permission the result is `HOLD` (`NATIVE_NOT_PERMITTED`). Read
 [docs/08](docs/08-security.md) before enabling them. `selfcheck/stage2/policy.toml` is a working
@@ -451,6 +459,9 @@ completed, not that the subject passed.
 | `mukoz regressions list <suite.toml>` / `prune <suite.toml> --case <id>` | List, or explicitly remove, the stored regression cases |
 | `mukoz platform probe` / `show` / `qualify --isa <x86_64\|aarch64>` | Host probe, stored platform records, engine qualification |
 | `mukoz expr check <expression>` | Parse an expression and print its normalized form |
+| `mukoz sfi check <file> [--profile <name>]` / `sfi export [--profile <name>]` | Check a raw AArch64 routine against an instruction-subset policy (`aarch64-leaf-v1`, `aarch64-leaf-nopad-v1`; no memory isolation), or print the policy table with its sha256 |
+| `mukoz optimize <suite.toml> --artifact <seed> [--budget <checks>] [--out <file>]` | Delete instructions greedily while `check` still gives `ACCEPT_WITHIN_SCOPE` |
+| `mukoz probe-silicon [--spec <probe.toml>] [--policy <policy.toml>]` | Run probe instruction words on the host CPU in the isolated native child; stored as `host/silicon-probe.json` |
 
 ## Output, evidence and regression cases
 
@@ -489,6 +500,12 @@ completed, not that the subject passed.
   Each of these is `HOLD`.
 - Non-termination cannot be shown by a finite run. A routine that runs out of instructions is
   therefore `HOLD` (`BUDGET_EXHAUSTED`), not `REJECT`.
+- Mukoz signs nothing. To let others rely on an `ACCEPT_WITHIN_SCOPE`, the owner signs the exact
+  `check` output with `ssh-keygen -Y sign -n mukoz-attestation`, using a key the generating agent
+  cannot read; a verifier checks the signature and compares `scope.artifact.digest`,
+  `scope.contract_digest`, `scope.binding_digest` and `scope.target` with what it will load
+  ([docs/08 §8.8](docs/08-security.md)). The signature does not widen the scope and does not
+  authorize release, and Mukoz provides no loader.
 
 [docs/01](docs/01-concept.md) states the boundary of guarantees in full.
 
@@ -538,7 +555,7 @@ namespaces enabled (on Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileg
 
 | Path | Contents |
 |---|---|
-| `src/` | The `mukoz` CLI: `spec` (file formats), `expr` (expressions), `plan` (case generation), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `show`, `store`, `image` (loaders) |
+| `src/` | The `mukoz` library and CLI: `lib.rs` (crate root), `main.rs` (calls `cli::main`), `cli` (commands and the JSON envelope), `api` (the narrow public API), `spec` (file formats), `expr` (expressions), `plan` (case generation), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `show`, `store`, `image` (loaders), `patch` (per-case instruction-field patching), `sfi` (AArch64 instruction-subset policy), `optimize` (deletion-only search), `silicon_probe` (`probe-silicon`) |
 | `emu-icicle/` | `mukoz-emu-icicle`, the default emulator program, with the Ghidra processor specifications it embeds (`sleigh/`) |
 | `emu/` | `mukoz-emu`, the optional Unicorn emulator program, and the protocol specification (`PROTOCOL.md`) |
 | `examples/` | Contracts, bindings and suites |
@@ -567,6 +584,7 @@ namespaces enabled (on Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileg
 | 10 | Design decisions |
 | 11 | Usage guide for agents, including advice for generating machine code |
 | 12 | Processes and modules |
+| 13 | Design review of the binary-native approaches (ADR-26 to ADR-33) |
 
 Each chapter says what is implemented and what is design only.
 

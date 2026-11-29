@@ -2,7 +2,7 @@
 
 ## 7.1 Policy
 
-- The MVP interface is only a **CLI that outputs JSON**. AI agents, humans, and CI all use the same CLI.
+- The MVP interface is only a **CLI that outputs JSON**. AI agents, humans, and CI all use the same CLI. A Rust program can also call the same `check` through the library (§7.7); it has no other verdict logic.
 - Every command returns the same JSON envelope (7.3). Human-readable display is produced from the same data with `--format text`. The display side does not hold admission logic.
 - JSON-RPC (stdio) and MCP are later extensions that expose the same operations over a different transport (chapter 10).
 - The CLI cannot run arbitrary shell, run arbitrary host paths, change Policy, change signing or OS settings, or deploy.
@@ -26,10 +26,16 @@
 | `mukoz regressions list <suite.toml>` | List the regression cases for that contract and target | No |
 | `mukoz regressions prune <suite.toml> --case <id>…` | Explicitly remove regression cases. The removal is recorded | No |
 | `mukoz schema list` / `schema print <id>` | Show the input and output schemas | No |
+| `mukoz sfi check <file> [--profile <name>]` | Check every 32-bit word of a raw AArch64 file against an instruction-subset profile (ADR-28). Default profile `aarch64-leaf-v1` | No |
+| `mukoz sfi export [--profile <name>]` | Print the profile's allowlist table as canonical JSON with its sha256, for constrained decoders | No |
+| `mukoz optimize <suite.toml> --artifact <seed> [--budget <checks>] [--out <file>]` | Deletion-only greedy search for a smaller artifact that still gets ACCEPT_WITHIN_SCOPE, with `check` as the oracle (default budget 200 checks) | Yes |
+| `mukoz probe-silicon [--spec <probe.toml>] [--policy <policy.toml>]` | Run probe instruction words on the host CPU in the isolated native child and store the classification as `host/silicon-probe.json` in the store | Yes (probe words only) |
 
 `check` is the composition of `plan`, `run`, and `assess`, and has no separate verdict logic.
 
 **Implemented commands (2026-10-05):** `check` (`--artifact` `--module <name>=<file>` `--fail-fast` `--gate` `--store` `--policy`. `--module` replaces a module of a link file, chapter 12. `--policy` is the trial-zone Policy; the default is `policy.toml` in the parent directory of the store), `show` (`--page <n>`: long lists in pages of 32 items, with the next command in `_pages`. `--disasm`: disassemble the preceding instructions with Capstone; in a build without Capstone only the display changes), `shrink` (`--budget`, default 400 executions), `replay`, `inspect` (including the load results for ELF and Mach-O), `regressions list` / `prune`, `platform probe` / `show` / `qualify --isa <x86_64|aarch64>`, `expr check`. `plan` / `run` / `assess` / `schema` are not implemented. Running `mukoz` with no arguments prints usage.
+
+**Added 2026-11-29 ([13-design-review.md](13-design-review.md)):** `sfi check` / `sfi export` (`--profile`: `aarch64-leaf-v1`, the default, or `aarch64-leaf-nopad-v1`, which also forbids NOP-class padding words), `optimize` (`--artifact <seed>` is required; `--budget` counts checks; `--out` writes the smallest accepted artifact; candidates are checked against a scratch store and only the winner is checked in `--store`), `probe-silicon` (`--spec`: probe words, each with the preamble it runs after; `--policy`: the native-routine permit it runs under; it needs a host where native-routine is confirmed, chapter 08 §8.4). <!-- TODO(lead): the output fields of sfi check / sfi export / optimize / probe-silicon, the exact error codes (sfi: SFI_VIOLATION), and what aarch64-leaf-nopad-v1 forbids, as WS1/WS3 implemented them -->
 
 **Options:**
 
@@ -74,6 +80,7 @@ This is an illustrative shape, not measured output.
 
 - `ok: true` means "the operation completed", not that the check succeeded. Read the admission from `data.assessment.admission`. Even if the subject is REJECT, `ok: true` holds when the check itself finished correctly.
 - Output of the subject (stdout, etc.) goes only into fields that are escaped and marked `untrusted` (chapter 08 §8.6).
+- `scope` also carries `contract_digest`, `binding_digest`, `suite_digest` and `evaluator` (added 2026-11-29), the inputs of `subject_context` (chapter 03 §3.5), so that a signed `check` output names what the admission depended on (chapter 08 §8.8).
 
 ## 7.4 Exit codes
 
@@ -126,7 +133,11 @@ A procedure for the loop in which the AI generates a binary, Mukoz checks it, an
 
 Limits can be lowered further by Policy. They cannot be raised during a run. If cases remain unrun because of a timeout, the result is HOLD. Unlimited execution is not the default.
 
-## 7.7 Compatibility
+## 7.7 Library
+
+Mukoz is also a Rust library (ADR-29). `src/lib.rs` declares `mukoz::cli` (`cli::main()` returns the exit status; `src/main.rs` only calls it) and `mukoz::api`, a narrow surface for Rust programs that call `check` in one process and reuse the persistent emulator worker. Every other module is private to the crate. The checks still run the emulator as a separate program (chapter 03 §3.3); there is no in-process emulator and no C ABI. <!-- TODO(lead): list the mukoz::api functions and types WS3 exposed -->
+
+## 7.8 Compatibility
 
 - `mukoz/1` is the version of the output envelope. The schema versions of Contract, Binding, Suite, and evidence are kept separately.
 - When an output type changes, publish the schema. A breaking change gets a new version.
