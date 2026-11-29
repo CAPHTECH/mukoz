@@ -281,6 +281,29 @@ fn amx_fma32_emulation_agrees_with_the_hardware() {
     }
 }
 
+/// AMX fma16, f16 and f32 Z: the emulator and the hardware agree byte for byte on arbitrary bit
+/// patterns and, under Enterprise, the exact f32-Z contract holds under both executors.
+#[test]
+fn amx_fma16_emulation_agrees_with_the_hardware() {
+    let dir = root().join("examples/amx");
+    let pol = policy(&[&dir]);
+    if !amx_available(&pol) {
+        return;
+    }
+    let v = check("examples/amx/suite.fma16_bits.diff.aarch64_apple.toml", &dir.join("fma16.bin"), &pol, &[]);
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    if cfg!(feature = "enterprise") {
+        let v = check("examples/amx/suite.fma16.diff.aarch64_apple.toml", &dir.join("fma16.bin"), &pol, &[]);
+        assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+        assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+        let m = check("examples/amx/suite.fma16.diff.aarch64_apple.toml", &dir.join("fma16_mut_skip.bin"), &pol, &[]);
+        assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
+        assert_eq!(claim(&m, "amx.fma16/f32_accumulate")["evaluation"], "VIOLATED");
+        assert_eq!(claim(&m, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    }
+}
+
 /// v0..v31 start natively at the same nonzero per-case values as in the emulator (low and high
 /// 64 bits): a routine that never zeroes its accumulator, or zeroes only v0.d[0], is REJECTed for
 /// the value while the two executors still agree on every byte.

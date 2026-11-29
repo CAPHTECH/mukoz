@@ -125,6 +125,32 @@ fn an_unmodelled_fma32_operand_bit_is_unsupported_not_accepted() {
     assert!(reasons(&m).contains("UNSUPPORTED_DURING_RUN"), "{}", reasons(&m));
 }
 
+const FMA16: &str = "examples/amx/suite.fma16.aarch64_apple.toml";
+
+/// fma16 with f32 Z (bit 62): f16 x f16 is exact in f32, so the contract is bit equality with
+/// f32_add(f32_mul(x, y), z). Dropping z (skip Z) is REJECTed; an unmodelled operand bit HOLDs.
+#[test]
+fn fma16_with_f32_z_is_exact_under_the_float_contract() {
+    let v = check(FMA16, None);
+    if !cfg!(feature = "enterprise") {
+        assert_eq!(v["ok"], false, "{v:#}");
+        assert!(v.to_string().contains("ENTERPRISE_FEATURE_REQUIRED"), "{v:#}");
+        return;
+    }
+    if unicorn(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        return;
+    }
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(v["data"]["assessment"]["scope"]["cases_completed"], 257);
+    let m = check(FMA16, Some("examples/amx/fma16_mut_skip.bin"));
+    assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
+    assert_eq!(m["data"]["findings"][0]["property"], "amx.fma16/f32_accumulate");
+    let m = check(FMA16, Some("examples/amx/fma16_mut_bit.bin"));
+    assert_eq!(admission(&m), "HOLD", "{:#}", m["data"]["assessment"]);
+    assert!(reasons(&m).contains("UNSUPPORTED_DURING_RUN"), "{}", reasons(&m));
+}
+
 #[test]
 fn a_pair_load_past_the_region_is_a_128_byte_memory_violation() {
     let v = check(FMA32_BITS, Some("examples/amx/fma32_mut_oob.bin"));

@@ -1,0 +1,32 @@
+schema = "mukoz.suite/1"
+id = "amx.fma16.aarch64.apple"
+contract = "contract.fma16.toml"
+binding = "binding.fma16.aarch64_apple.toml"
+
+[artifact]
+path = "fma16.bin"
+
+# f16 lanes from 2-byte fragments: +-0, +-1, 1.5, +-min subnormal, max subnormal, min normal, +-max normal and
+# 20 random values in +-[2^-8, 2^8); z lanes from the fma32 suite's 4-byte fragments.
+[generate]
+seed = "20261130-fma16"
+random_cases = 256
+
+[generate.vars.x]
+len = "bv64(128)"
+pieces = ["0000:2", "0080:2", "003c:2", "00bc:2", "003e:1", "0100:1", "0180:1", "ff03:1", "0004:1", "ff7b:1", "fffb:1", "a822:2", "b9c0:2", "0340:2", "e029:2", "1ece:2", "941c:2", "9e4e:2", "8630:2", "c336:2", "7c3e:2", "8aac:2", "96d6:2", "5640:2", "b4a3:2", "7451:2", "562b:2", "0824:2", "d14f:2", "b13d:2", "90c5:2"]
+
+[generate.vars.y]
+len = "bv64(128)"
+pieces = ["0000:2", "0080:2", "003c:2", "00bc:2", "003e:1", "0100:1", "0180:1", "ff03:1", "0004:1", "ff7b:1", "fffb:1", "a822:2", "b9c0:2", "0340:2", "e029:2", "1ece:2", "941c:2", "9e4e:2", "8630:2", "c336:2", "7c3e:2", "8aac:2", "96d6:2", "5640:2", "b4a3:2", "7451:2", "562b:2", "0824:2", "d14f:2", "b13d:2", "90c5:2"]
+
+[generate.vars.z]
+len = "bv64(4096)"
+pieces = ["00000000:2", "00000080:2", "0000803f:2", "000080bf:2", "0000c03f:1", "01000000:1", "01000080:1", "00008000:1", "0000004f:1", "000000cf:1", "00008030:1", "f9fe0240:2", "2f746dbc:2", "c034273e:2", "0016d0bc:2", "c69812bf:2", "a9d0c3bc:2", "0ba34e3c:2", "faebcd3b:2", "acf7be41:2", "dbed0242:2", "674a7840:2", "fd0e4dbc:2", "8db13c42:2", "48a04c3c:2", "6b10f543:2", "67cae040:2", "7354debf:2", "3a69a33b:2", "21dda240:2", "ca989bc2:2"]
+
+[generate.vars.out]
+len = "bv64(8192)"
+
+[limits]
+instructions_per_case = 10000
+wall_ms_per_case = 2000

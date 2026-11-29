@@ -211,7 +211,7 @@ const TABLE: &[Row] = &[
 ];
 
 /// Apple AMX words (`0x00201000 | op << 5 | Xn`) admitted by the AMX profile: `set`, `clr`, and the load,
-/// store, fma32 and mac16 ops with any operand register. The operand is a value read from `Xn` (no GPR is
+/// store, fma32, mac16 and fma16 ops with any operand register. The operand is a value read from `Xn` (no GPR is
 /// written); which operand bits a run may use is decided when it runs (the emulator holds on unmodelled ones).
 const AMX_TABLE: &[Row] = &[
     r("amx.set", 0xFFFF_FFFF, 0x0020_1220, NONE),
@@ -224,6 +224,7 @@ const AMX_TABLE: &[Row] = &[
     r("amx.stz", 0xFFFF_FFE0, 0x0020_10A0, NONE),
     r("amx.fma32", 0xFFFF_FFE0, 0x0020_1180, NONE),
     r("amx.mac16", 0xFFFF_FFE0, 0x0020_11C0, NONE),
+    r("amx.fma16", 0xFFFF_FFE0, 0x0020_11E0, NONE),
 ];
 
 fn rows(profile: &str) -> Result<Vec<&'static Row>> {

@@ -66,7 +66,7 @@ flowchart TB
 
     subgraph Ent["Mukoz Enterprise (--features enterprise / LICENSE-ENTERPRISE.md)"]
         Sleigh["高度 ISA / AI 推論・暗号 SLEIGH パック\n(SDOT, ベクトル SCVTF, CRC32, PMULL, NEON 還元/比較/置換)"]
-        ExprExt["高度契約 DSL 拡張\n(逐次 fold 式・AArch64 NaN 準拠 IEEE-754 f16_to_f32 / i32_to_f32 / f32_add / f32_mul / f32_close)"]
+        ExprExt["高度契約 DSL 拡張\n(逐次 fold 式・AArch64 NaN 準拠 IEEE-754 f16_to_f32 / f32_to_f16 / i32_to_f32 / f32_add / f32_mul / f32_close)"]
         Audit["セキュリティ・カバレッジ監査\n(命令長厳密バイトカバレッジ計測・未実行範囲特定・UNEXERCISED_CODE_PATH 警告)"]
     end
 

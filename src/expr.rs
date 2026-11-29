@@ -1140,7 +1140,7 @@ fn ev_inner(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, tr: &mut 
 
 /// The error for a function this build does not have; the Enterprise builtins say so by name.
 fn unknown_function(name: &str) -> String {
-    if !cfg!(feature = "enterprise") && matches!(name, "f16_to_f32" | "i32_to_f32" | "f32_add" | "f32_mul" | "f32_close") {
+    if !cfg!(feature = "enterprise") && matches!(name, "f16_to_f32" | "f32_to_f16" | "i32_to_f32" | "f32_add" | "f32_mul" | "f32_close") {
         return format!("ENTERPRISE_FEATURE_REQUIRED: IEEE-754 floating-point builtin `{name}` requires Mukoz Enterprise (rebuild with `--features enterprise`; see LICENSE-ENTERPRISE.md)");
     }
     format!("unknown function `{name}`")
@@ -1353,7 +1353,7 @@ mod tests {
         assert!(err.contains("ENTERPRISE_FEATURE_REQUIRED"), "{err}");
         let tv = TypeEnv::new();
         let cx = CheckCtx { vars: &tv, allow_addr: false, regions: &[] };
-        for expr_src in ["f16_to_f32(bv16(0x3c00))", "i32_to_f32(bv32(1))", "f32_add(bv32(0), bv32(0))", "f32_mul(bv32(0), bv32(0))", "f32_close(bv32(0), bv32(0), bv32(0))"] {
+        for expr_src in ["f16_to_f32(bv16(0x3c00))", "f32_to_f16(bv32(0x3f800000))", "i32_to_f32(bv32(1))", "f32_add(bv32(0), bv32(0))", "f32_mul(bv32(0), bv32(0))", "f32_close(bv32(0), bv32(0), bv32(0))"] {
             let err = typecheck(&parse(expr_src).unwrap(), &cx).unwrap_err();
             assert!(err.contains("ENTERPRISE_FEATURE_REQUIRED"), "{expr_src}: {err}");
         }

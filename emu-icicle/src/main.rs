@@ -289,9 +289,9 @@ impl Amx {
     /// Executes `w` at `pc`: `set` (op 17 operand 0, zeroes X, Y and Z), `clr` (operand 1), `ldx ldy stx sty ldz stz`
     /// (op 0..=5) with a 56-bit address and a register / row index and every other operand bit
     /// zero, except bit 62 on `ldx`/`ldy` (128 bytes into registers idx and idx+1 mod 8), `fma32`
-    /// (op 12) and `mac16` (op 14) in matrix mode with X/Y byte offsets and the Z row (and, for
-    /// fma32, bit 27: skip Z), every other operand bit zero. Validated on an M4 Max
-    /// (exp6/PHASE6_DESIGN.md §6.2). Memory operands go through `allowed` like any other data access.
+    /// (op 12), `mac16` (op 14) and `fma16` (op 15) in matrix mode with X/Y byte offsets and the Z row (and,
+    /// for fma32 and fma16, bit 27: skip Z; for fma16, bit 62: f32 Z), every other operand bit zero. Validated
+    /// on an M4 Max (exp6/PHASE6_DESIGN.md §6.2, exp7_amx16/PHASE7_AMX16_REPORT.md). Memory operands go through `allowed` like any other data access.
     fn exec(&mut self, cpu: &mut Cpu, s: &mut State, regs: &Regs, pc: u64, w: u32) -> AmxDone {
         let (op, rn) = ((w >> 5) & 31, w & 31);
         if op == 17 {
@@ -373,10 +373,63 @@ impl Amx {
                     }
                 }
             }
+            // fma16: f16 X[i], Y[j] for i, j in 0..32; single rounding, subnormals kept, every NaN result the
+            // default NaN (measured on an M4 Max, exp7_amx16/probes/amx_fma16_arith.c). Bit 62 clear (f16 Z):
+            // Z[2j + (row & 1)][i] = fma(X[i], Y[j], Z). Bit 62 set (f32 Z, the Z row operand is ignored):
+            // Z[2j + (i & 1)][i >> 1] = fma(X[i], Y[j], Z). Bit 27: X[i] * Y[j].
+            15 if v & !(0x1ff | 0x1ff << 10 | 0x3f << 20 | 1 << 27 | 1 << 62) == 0 => {
+                let (yoff, xoff, zrow, skip_z, f32_z) = ((v & 0x1ff) as usize, (v >> 10 & 0x1ff) as usize, (v >> 20 & 0x3f) as usize, v >> 27 & 1 == 1, v >> 62 & 1 == 1);
+                for j in 0..32 {
+                    let yv = f16_to_f64(u16::from_le_bytes(lane(&self.y, yoff + 2 * j)));
+                    for i in 0..32 {
+                        let xv = f16_to_f64(u16::from_le_bytes(lane(&self.x, xoff + 2 * i)));
+                        if f32_z {
+                            let at = (2 * j + (i & 1)) * 64 + 4 * (i >> 1);
+                            let z = &mut self.z[at..at + 4];
+                            let (x, y) = (xv as f32, yv as f32);
+                            let r = if skip_z { x * y } else { x.mul_add(y, f32::from_le_bytes([z[0], z[1], z[2], z[3]])) };
+                            z.copy_from_slice(&if r.is_nan() { 0x7fc0_0000u32.to_le_bytes() } else { r.to_le_bytes() });
+                        } else {
+                            let at = (2 * j + (zrow & 1)) * 64 + 2 * i;
+                            let z = &mut self.z[at..at + 2];
+                            // f64 holds X[i] * Y[j] exactly, and its fma rounds to f16 like a single rounding.
+                            let r = if skip_z { xv * yv } else { xv.mul_add(yv, f16_to_f64(u16::from_le_bytes([z[0], z[1]]))) };
+                            z.copy_from_slice(&f16_round(r).to_le_bytes());
+                        }
+                    }
+                }
+            }
             _ => return AmxDone::Undefined,
         }
         AmxDone::Executed
     }
+}
+
+/// The value of IEEE binary16 `h` (exact in f64).
+fn f16_to_f64(h: u16) -> f64 {
+    let (sign, e, m) = (if h >> 15 == 1 { -1.0 } else { 1.0 }, (h >> 10 & 31) as i32, (h & 0x3ff) as f64);
+    sign * match e {
+        0 => m * 2f64.powi(-24),
+        31 if m == 0.0 => f64::INFINITY,
+        31 => f64::NAN,
+        _ => (1024.0 + m) * 2f64.powi(e - 25),
+    }
+}
+
+/// `v` rounded to binary16, ties to even, subnormals kept, overflow to infinity; NaN is the default NaN 0x7e00.
+fn f16_round(v: f64) -> u16 {
+    if v.is_nan() {
+        return 0x7e00;
+    }
+    let (sign, a) = (if v.is_sign_negative() { 0x8000u16 } else { 0 }, v.abs());
+    if a >= 65520.0 {
+        return sign | 0x7c00;
+    }
+    // Quantum 2^(e - 10) with e the exponent of `a`, at least -14 (the subnormal quantum 2^-24). The rounded
+    // significand q is in 0..=2048, and (e + 14) * 1024 + q is the encoding (q = 2048 carries into the exponent).
+    let e = ((a.to_bits() >> 52) as i32 - 1023).max(-14);
+    let q = (a * 2f64.powi(10 - e)).round_ties_even() as u16;
+    sign | ((e + 14) as u16 * 1024 + q)
 }
 
 /// `N` bytes of the 512-byte X or Y pool at byte offset `off`, wrapping.

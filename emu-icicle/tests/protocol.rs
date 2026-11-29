@@ -292,11 +292,12 @@ fn amx_traps_like_the_hardware_and_checks_memory_operands() {
     let trap = |pc: u64| vec![json!({ "event": "interrupt", "intno": 1, "pc": pc })];
     // An op while AMX is off, a second set, clr while off, op 17 with operand 2, and operand bits
     // this subset does not implement (the "pair" bit 62 on stz, whose second row wraps differently
-    // on the hardware; fma32 vector mode, bit 63): the undefined-instruction event.
+    // on the hardware; fma32 and fma16 vector mode, bit 63): the undefined-instruction event.
     let ldx = amx(0, AMX_IN);
     let ldx_at = 0x100000 + 4 * (ldx.len() as u64 - 1);
     let stz_pair = amx(5, AMX_OUT | 1 << 62);
     let fma32_vector = amx(12, 1 << 63);
+    let fma16_vector = amx(15, 1 << 63);
     for (words, pc) in [
         ([ldx.clone(), vec![A64_RET]].concat(), ldx_at),
         (vec![AMX_SET, AMX_SET, A64_RET], 0x100004),
@@ -304,6 +305,7 @@ fn amx_traps_like_the_hardware_and_checks_memory_operands() {
         (vec![0x0020_1222, A64_RET], 0x100000),
         ([vec![AMX_SET], stz_pair.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * stz_pair.len() as u64),
         ([vec![AMX_SET], fma32_vector.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * fma32_vector.len() as u64),
+        ([vec![AMX_SET], fma16_vector.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * fma16_vector.len() as u64),
     ] {
         let (evs, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
         assert_eq!(evs, trap(pc), "{end}");
@@ -346,6 +348,36 @@ fn amx_fma32_and_pair_loads_match_the_hardware() {
     let (evs, end, out) = run_a64(&mut p, &words, Some(json!(true)), &input);
     assert!(evs.is_empty() && end["stop"].is_null() && end["error"].is_null(), "{evs:?} {end}");
     let expect = "344fefba0a773a8b24d8f229200ecbcd67846167f7500930aa30d0a2d47b863ceedc3ee23e0000804f8d1da54bea65b675351c591195fdb7b8e18a8cd242432f000080ff4ec144bc4f10e86d000080ffcd9723cf0000807f39dd5f31765507e30000807f84752d440f11d3f50f6076a6dbf70958000080ff7acf59b9acabf96afa79b33600000000000000801619e5029cc29aa1b9614c3b00000000fe9cb6883e0b82240000c07f0000008000000000c0a7528bf189112e0000000000000080ebb9a96bdc310b461048b5e40000807f000080ff53c7c2e093699b5d40c848f70000807f8990b8324d75dd554aa12b71000080ff5dd9b36830594f47ccc211ea";
+    assert_eq!(out, expect);
+}
+
+#[test]
+fn amx_fma16_both_z_modes_match_the_hardware() {
+    // The fma32 test's input and pair loads, then fma16 with f32 Z (bit 62; X offset 130, Y offset 300, the
+    // Z row operand 0x15 is ignored) and Z row 5 stored; then f16 Z accumulating into rows 2j + 1 (X offset
+    // 37, Y offset 501, wrapping) and f16 Z skip-Z into rows 2j (Z row 0x3e, X offset 64, Y offset 4); Z rows
+    // 3, 6, 63 stored. The f16 lanes are arbitrary bit patterns. `expect` was recorded on an Apple M4 Max
+    // running the same AMX sequence (exp7_amx16/probes/amx_fma16_protocol_vector.c).
+    let mut p = start();
+    let input: Vec<u8> = (0..256u32).flat_map(|k| (k.wrapping_mul(2654435761) ^ k << 23).to_le_bytes()).collect();
+    let mut words = vec![AMX_SET];
+    for i in 0..4u64 {
+        words.extend(amx(0, (AMX_IN + 128 * i) | (2 * i) << 56 | 1 << 62));
+    }
+    for i in 0..4u64 {
+        words.extend(amx(1, (AMX_IN + 512 + 128 * i) | (2 * i + 1) << 56 | 1 << 62));
+    }
+    words.extend(amx(15, 1 << 62 | 130 << 10 | 300 | 0x15 << 20));
+    words.extend(amx(5, AMX_OUT | 5 << 56));
+    words.extend(amx(15, 1 << 20 | 37 << 10 | 501));
+    words.extend(amx(15, 0x3e << 20 | 1 << 27 | 64 << 10 | 4));
+    for (k, row) in [3u64, 6, 63].iter().enumerate() {
+        words.extend(amx(5, (AMX_OUT + 64 * (k as u64 + 1)) | row << 56));
+    }
+    words.extend([AMX_CLR, A64_RET]);
+    let (evs, end, out) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty() && end["stop"].is_null() && end["error"].is_null(), "{evs:?} {end}");
+    let expect = "f01a3bc2e0d78341d054acc08023ea3fb08e1dbf40974c3e90c88ebd000baf3c0000c07f607f28cba078624a40b999c960ecc44820f30ac810703347005a78c65478d54229a69abff734c33ed051007ea5cf383df0fa28bd4c7ba73bcf50cbbaae82007ed13845499cd280c86f50b447007ee6c6007eda46eb7952c5c6a79044ce48007c78c20d37623cb1c4a1b52e65f92c00fc007c007c00fc4841007c75eb00fc007c007c007e00fc4dca007c515000fc88eddf76007c96f07b33086ae8d400fc007cd7dce64c007c00fc194c007e00fc5b60b1ba00fcef7117c100fc417416e1007e007cbcd45750007c007ea84474e3fee86976007c00fca54853e500fc";
     assert_eq!(out, expect);
 }
 

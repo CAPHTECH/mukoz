@@ -17,7 +17,9 @@ ADR-26 to ADR-33).
   `[[patch]]` per-case instruction-field patching (`aarch64_add_imm12`, `aarch64_movz_movk64`,
   `aarch64_b_imm26`, `u32_le`, `u64_le`).
 - Opt-in Apple AMX subset in `mukoz-emu-icicle` (run-request field `amx`, sent for
-  `apple-arm64` only).
+  `apple-arm64` only). 2026-11-30: `fma16` (op 15, f16 or, with bit 62, f32 Z), measured on an
+  M4 Max and admitted by `aarch64-apple-amx-leaf-v1` (`amx.fma16`; the profile digest changes);
+  Enterprise contract builtin `f32_to_f16` (AArch64 `FCVT` rules, round to nearest even).
 - `check` output: `scope` gains `contract_digest`, `binding_digest`, `suite_digest` and
   `evaluator` (additive). The owner may sign the exact output with `ssh-keygen -Y sign -n
   mukoz-attestation`; Mukoz has no signing command and no loader (docs/08 §8.8).

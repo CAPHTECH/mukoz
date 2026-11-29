@@ -1,0 +1,38 @@
+schema = "mukoz.binding/1"
+id = "amx.fma16.bits@aarch64-apple"
+contract = "amx.fma16.bits"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(out)"
+x1 = "addr(x)"
+x2 = "addr(y)"
+x3 = "addr(z)"
+
+[regions.out]
+size = "len(before.out)"
+init = "before.out"
+access = "w"
+observe_as = "after.out"
+
+[regions.x]
+size = "len(input.x)"
+init = "input.x"
+access = "r"
+
+[regions.y]
+size = "len(input.y)"
+init = "input.y"
+access = "r"
+
+[regions.z]
+size = "len(input.z)"
+init = "input.z"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

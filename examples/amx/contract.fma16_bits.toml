@@ -1,0 +1,24 @@
+schema = "mukoz.contract/1"
+id = "amx.fma16.bits"
+boundary = "routine"
+modifies = ["out"]
+
+# Apple AMX fma16 (both Z modes) on arbitrary bit patterns (NaN, Inf, subnormals): this contract asserts no
+# value. It exists for the byte-for-byte emulated-vs-native differential (suite.fma16_bits.diff.aarch64_apple.toml).
+[inputs]
+x = { type = "bytes", max_len = 128 }
+y = { type = "bytes", max_len = 128 }
+z = { type = "bytes", max_len = 4096 }
+
+[state]
+out = { type = "bytes", max_len = 8192 }
+
+[[requires]]
+id = "sizes"
+expr = "len(input.x) == bv64(128) and len(input.y) == bv64(128) and len(input.z) == bv64(4096) and len(before.out) == bv64(8192)"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

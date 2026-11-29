@@ -64,6 +64,7 @@ bytes, on/off) starts off in every run. `mukoz-emu-icicle` implements this subse
 | `ldz` `stz` (op 4, 5) | bits 0–55 address, 56–61 Z row; bits 62–63 zero | load / store 64 bytes |
 | `fma32` (op 12) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row, 27 skip Z; every other bit zero | matrix mode, f32 lanes: `Z[(row & 3) + 4j][i] = fma(X[i], Y[j], Z)` for i, j in 0..16 (bit 27: `X[i] * Y[j]`), single rounding, subnormals kept, every NaN result `0x7fc00000` |
 | `mac16` (op 14) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row; every other bit zero | matrix mode, 16-bit lanes: `Z[2j + (row & 1)][i] += X[i] * Y[j]` (wrapping) for i, j in 0..32; X and Y lanes are read at the byte offset within the 512-byte X or Y pool, wrapping |
+| `fma16` (op 15) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row, 27 skip Z, 62 f32 Z; every other bit zero | matrix mode, f16 X / Y lanes i, j in 0..32. Bit 62 clear: `Z[2j + (row & 1)][i] = fma(X[i], Y[j], Z)` on f16 lanes. Bit 62 set: `Z[2j + (i & 1)][i >> 1] = fma(X[i], Y[j], Z)` on f32 lanes (all 64 rows; the Z row operand is ignored). Bit 27: `X[i] * Y[j]`. Single rounding, subnormals kept, every NaN result the default NaN (`0x7e00` / `0x7fc00000`) |
 
 An AMX word executes like any other instruction: it is counted, recorded in `ring` and `visited`,
 checked against `code`, `frozen` and `breaks`, and its memory operand must fall inside `allowed`

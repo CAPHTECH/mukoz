@@ -4,7 +4,7 @@ This directory contains the **Mukoz Enterprise** modules compiled only when `--f
 is enabled on the `mukoz` crate:
 
 - `expr_ext.rs` — Sequential `fold` accumulator expressions and IEEE-754 floating-point contract
-  builtins (`f16_to_f32`, `i32_to_f32`, `f32_add`, `f32_mul`, `f32_close`) with deterministic
+  builtins (`f16_to_f32`, `f32_to_f16`, `i32_to_f32`, `f32_add`, `f32_mul`, `f32_close`) with deterministic
   AArch64 `FPProcessNaNs` semantics.
 - `coverage.rs` — Instruction-exact `(address, size)` byte coverage aggregation, unexecuted byte
   range localization, and `UNEXERCISED_CODE_PATH` security/dead-path audit warnings.
