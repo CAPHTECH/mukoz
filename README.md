@@ -592,6 +592,10 @@ Each chapter says what is implemented and what is design only.
     ([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
     [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE), and
     [emu-icicle/enterprise/NOTICE](emu-icicle/enterprise/NOTICE)).
+  - Binary distributions of `mukoz` and `mukoz-emu-icicle` must include
+    [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt): the license and notice texts of every
+    third-party component linked into them (including Ghidra's NOTICE and Capstone's BSD-3-Clause
+    and NCSA texts).
   - `mukoz-emu` ([emu/](emu/)) links Unicorn and is licensed under the GPL, version 2 or later
     ([emu/LICENSE](emu/LICENSE)). It is built only on request. It is a separate program: `mukoz`
     talks to it over the documented protocol, and neither links the other.

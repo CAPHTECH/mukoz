@@ -23,7 +23,8 @@ them, `AARCH64base.sinc` (32-bit sign-extending byte/halfword loads) and `AARCH6
 (`EOR3`), carry fixes that each file's header states. They are
 licensed under the Apache License 2.0 ([sleigh/LICENSE](sleigh/LICENSE),
 [sleigh/NOTICE](sleigh/NOTICE)). They are embedded in the binary, so a binary distribution
-carries the Apache-2.0 license and the NOTICE.
+carries the Apache-2.0 license and the NOTICE: both are part of
+[../THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), which every binary distribution includes.
 
 ## How the protocol maps onto icicle
 
