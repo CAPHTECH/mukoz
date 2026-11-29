@@ -97,7 +97,7 @@ pub fn qualify(isa: Isa) -> Result<J> {
     let mut native_vectors = 0;
     let mut unsupported: Vec<&str> = Vec::new();
     for t in tests {
-        let image = Image::raw(t.code, 0, &[])?;
+        let image = Image::raw(t.code, 0, &[], isa)?;
         let exec = Executor { image: &image, contract: &contract, binding: &binding, insn_limit: 100_000, timeout_ms: 1000, vary_placement: false };
         for (i, &(a, b, o0, o1)) in t.vectors.iter().enumerate() {
             vectors += 1;

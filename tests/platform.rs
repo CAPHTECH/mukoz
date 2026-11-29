@@ -83,3 +83,33 @@ fn probe_confirms_capabilities_only_with_a_control_run() {
         }
     }
 }
+
+/// macOS (docs/13-design-review.md §3.1): fork, rlimits and Seatbelt confirm exactly these; there is
+/// no seccomp and no sealed memfd. The network control needs a route to 8.8.8.8 (a UDP connect).
+#[test]
+#[cfg(target_os = "macos")]
+fn macos_probe_confirms_exactly_the_seatbelt_capabilities() {
+    let st = tempdir("probe-macos");
+    let (v, _) = mukoz(&["platform", "probe", "--store", st.to_str().unwrap()]);
+    let caps = v["data"]["capabilities"].as_object().unwrap();
+    let online = caps["network_restriction"]["control_reached"] == true;
+    let mut want = vec!["process_isolation", "resource_limits", "filesystem_restriction", "descendant_process_control", "credential_isolation"];
+    if online {
+        want.extend(["network_restriction", "seatbelt_deny_default"]);
+    }
+    let mut got: Vec<&str> = caps.iter().filter(|(_, c)| c["confirmed"] == true).map(|(k, _)| k.as_str()).collect();
+    want.sort();
+    got.sort();
+    assert_eq!(got, want, "{caps:#?}");
+    for (k, c) in caps {
+        if c["confirmed"] == true && c.get("control").is_some() {
+            assert_eq!(c["restricted_blocked"], true, "{k}");
+            assert_eq!(c["control_reached"], true, "{k}");
+        }
+    }
+    assert!(v["data"]["cpu"]["features"].as_u64().unwrap() > 0, "host_id hashes the hw.optional sysctls");
+    if cfg!(target_arch = "aarch64") {
+        assert_eq!(v["data"]["executors"]["native-routine"]["available"], online);
+        assert_eq!(v["data"]["executors"]["native-routine"]["isas"], serde_json::json!(["aarch64"]));
+    }
+}

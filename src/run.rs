@@ -49,7 +49,7 @@ pub fn load(suite_path: &Path, artifact: Option<&Path>, module_overrides: &[(Str
     if !module_overrides.is_empty() && binding.link.is_none() {
         bail!("USAGE: --module needs a binding with a link file");
     }
-    let stack_lo = emu::STACK_TOP - binding.stack_bytes.div_ceil(0x1000) * 0x1000;
+    let stack_lo = image::layout(binding.target.isa).stack(binding.stack_bytes).0;
     let (image, artifact_path, bytes, digest, modules) = match (&binding.entry, &binding.link) {
         (Entry::Symbol(sym), Some(link)) => {
             let opts = LinkOptions { entry_override: artifact, module_overrides };
@@ -86,7 +86,7 @@ pub fn load(suite_path: &Path, artifact: Option<&Path>, module_overrides: &[(Str
             let p = given()?;
             let b = read_artifact(&p)?;
             let regions: Vec<(u64, u64)> = binding.code_regions.iter().map(|r| (r.offset, r.size)).collect();
-            let img = Image::raw(&b, *o, &regions)?;
+            let img = Image::raw(&b, *o, &regions, binding.target.isa)?;
             let d = sha256_hex(&b);
             (img, p, b, d, Vec::new())
         }
@@ -209,11 +209,8 @@ fn platform_for(l: &Loaded, store: &Store, policy_path: Option<&Path>) -> Result
         Ok(()) => {
             let probe = crate::host::current_probe(store);
             p.probe_host = probe["host_id"].as_str().map(str::to_string);
-            let mut r = crate::policy::permit(policy.as_ref(), &n, &l.binding.target.text, &executed_files(l), &l.artifact_digest, &probe);
-            if n == "native-routine" && r.is_ok() && !probe["capabilities"]["seccomp_strict"]["confirmed"].as_bool().unwrap_or(false) {
-                r = Err("NATIVE_NOT_PERMITTED: seccomp was not confirmed on this host (required for native-routine, docs/08 8.4)".into());
-            }
-            r
+            let r = crate::policy::permit(policy.as_ref(), &n, &l.binding.target.text, &executed_files(l), &l.artifact_digest, &probe);
+            if n == "native-routine" { r.and_then(|p| crate::native::gate(&probe).map(|_| p)) } else { r }
         }
     });
     Ok(p)
@@ -248,14 +245,20 @@ fn reason_code(e: &str) -> String {
 }
 
 /// Claims from a native-routine observation: page-granular memory protection cannot establish
-/// the byte-granular memory claim (docs/02 2.3), so a completed run leaves it NOT_EVALUATED.
+/// the byte-granular memory claim (docs/02 2.3), so a completed run leaves it NOT_EVALUATED; nor
+/// can it see x18 (macOS does not preserve it), so the reserved-register claim stays NOT_EVALUATED.
 fn native_routine_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<CaseClaim> {
     let mut v = judge::judge_case(&l.contract, &l.binding, case, obs);
     for c in v.iter_mut() {
-        if c.property == "machine.memory.access" && c.eval == Eval::SatisfiedInScope {
+        let why = match c.property.as_str() {
+            "machine.memory.access" => "native-routine detects out-of-bounds accesses only at page granularity",
+            "machine.abi.reserved" => "native-routine does not observe x18",
+            _ => continue,
+        };
+        if c.eval == Eval::SatisfiedInScope {
             c.eval = Eval::NotEvaluated;
             c.reason = Some("REQUIRED_CAPABILITY_UNAVAILABLE".into());
-            c.detail = Some(json!({ "why": "native-routine detects out-of-bounds accesses only at page granularity" }));
+            c.detail = Some(json!({ "why": why }));
         }
     }
     v
@@ -320,6 +323,11 @@ fn compare(l: &Loaded, native: &str, e: &Observation, n: &Observation) -> CaseCl
     }
     if ce == "unsupported" {
         return mk(Eval::NotEvaluated, Some("EMULATED_UNSUPPORTED"), Some(both()));
+    }
+    if native == "native-routine" && cn == "returned" && (ce == "reserved_register" || (ce == "forbidden_effect" && !crate::native::OBSERVES_SYSCALLS)) {
+        // x18 is not observed natively, and where Seatbelt refuses a system call with EPERM the
+        // routine continues: outside what native-routine observes on this host.
+        return mk(Eval::NotEvaluated, Some("OUTSIDE_NATIVE_ROUTINE_OBSERVATION"), Some(both()));
     }
     if native == "native-process" && matches!(ce, "forbidden_effect" | "fault") && cn == "exited" {
         // The effect model stopped a call the real kernel performs, or the byte-granular monitor
