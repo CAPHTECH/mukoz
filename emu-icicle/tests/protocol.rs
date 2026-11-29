@@ -290,17 +290,20 @@ fn amx_traps_like_the_hardware_and_checks_memory_operands() {
     let mut p = start();
     let input = [0u8; 64];
     let trap = |pc: u64| vec![json!({ "event": "interrupt", "intno": 1, "pc": pc })];
-    // An op while AMX is off, a second set, clr while off, op 17 with operand 2, and an operand
-    // bit this subset does not implement (the ldx "pair" bit 62): the undefined-instruction event.
+    // An op while AMX is off, a second set, clr while off, op 17 with operand 2, and operand bits
+    // this subset does not implement (the "pair" bit 62 on stz, whose second row wraps differently
+    // on the hardware; fma32 vector mode, bit 63): the undefined-instruction event.
     let ldx = amx(0, AMX_IN);
     let ldx_at = 0x100000 + 4 * (ldx.len() as u64 - 1);
-    let ldx_pair = amx(0, AMX_IN | 1 << 62);
+    let stz_pair = amx(5, AMX_OUT | 1 << 62);
+    let fma32_vector = amx(12, 1 << 63);
     for (words, pc) in [
         ([ldx.clone(), vec![A64_RET]].concat(), ldx_at),
         (vec![AMX_SET, AMX_SET, A64_RET], 0x100004),
         (vec![AMX_CLR, A64_RET], 0x100000),
         (vec![0x0020_1222, A64_RET], 0x100000),
-        ([vec![AMX_SET], ldx_pair.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * ldx_pair.len() as u64),
+        ([vec![AMX_SET], stz_pair.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * stz_pair.len() as u64),
+        ([vec![AMX_SET], fma32_vector.clone(), vec![A64_RET]].concat(), 0x100000 + 4 * fma32_vector.len() as u64),
     ] {
         let (evs, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
         assert_eq!(evs, trap(pc), "{end}");
@@ -315,6 +318,54 @@ fn amx_traps_like_the_hardware_and_checks_memory_operands() {
     let (_, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
     assert_eq!(end["stop"]["kind"], "access", "{end}");
     assert_eq!(end["stop"]["write"], true);
+}
+
+#[test]
+fn amx_fma32_and_pair_loads_match_the_hardware() {
+    // X0..X7 and Y1..Y7, Y0 from four 128-byte pair loads each (the last Y pair wraps to Y0), then
+    // fma32 with X offset 37, Y offset 500 (wrapping), Z row 3; skip-Z with X offset 64, Y offset 4,
+    // Z row 1; and Z row 0x3f (rows 3 + 4j, the high bits are ignored). Stores Z rows 3, 7, 1, 63.
+    // The f32 lanes are arbitrary bit patterns (NaN, Inf, subnormals). `expect` was recorded on an
+    // Apple M4 Max running the same AMX sequence (exp6/probes/amx_fma32_probe.c records the method).
+    let mut p = start();
+    let input: Vec<u8> = (0..256u32).flat_map(|k| (k.wrapping_mul(2654435761) ^ k << 23).to_le_bytes()).collect();
+    let mut words = vec![AMX_SET];
+    for i in 0..4u64 {
+        words.extend(amx(0, (AMX_IN + 128 * i) | (2 * i) << 56 | 1 << 62));
+    }
+    for i in 0..4u64 {
+        words.extend(amx(1, (AMX_IN + 512 + 128 * i) | (2 * i + 1) << 56 | 1 << 62));
+    }
+    words.extend(amx(12, 3 << 20 | 37 << 10 | 500));
+    words.extend(amx(12, 1 << 20 | 1 << 27 | 64 << 10 | 4));
+    words.extend(amx(12, 0x3f << 20));
+    for (k, row) in [3u64, 7, 1, 63].iter().enumerate() {
+        words.extend(amx(5, (AMX_OUT + 64 * k as u64) | row << 56));
+    }
+    words.extend([AMX_CLR, A64_RET]);
+    let (evs, end, out) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty() && end["stop"].is_null() && end["error"].is_null(), "{evs:?} {end}");
+    let expect = "344fefba0a773a8b24d8f229200ecbcd67846167f7500930aa30d0a2d47b863ceedc3ee23e0000804f8d1da54bea65b675351c591195fdb7b8e18a8cd242432f000080ff4ec144bc4f10e86d000080ffcd9723cf0000807f39dd5f31765507e30000807f84752d440f11d3f50f6076a6dbf70958000080ff7acf59b9acabf96afa79b33600000000000000801619e5029cc29aa1b9614c3b00000000fe9cb6883e0b82240000c07f0000008000000000c0a7528bf189112e0000000000000080ebb9a96bdc310b461048b5e40000807f000080ff53c7c2e093699b5d40c848f70000807f8990b8324d75dd554aa12b71000080ff5dd9b36830594f47ccc211ea";
+    assert_eq!(out, expect);
+}
+
+#[test]
+fn amx_pair_loads_check_all_128_bytes_and_returning_enabled_is_a_stop() {
+    let mut p = start();
+    let input = [0u8; 64];
+    // AMX_IN is readable for 0x400 bytes: a pair load at +0x380 fits, at +0x388 its last 8 bytes do not.
+    let ok = [vec![AMX_SET], amx(1, (AMX_IN + 0x380) | 7 << 56 | 1 << 62), vec![AMX_CLR, A64_RET]].concat();
+    let (evs, end, _) = run_a64(&mut p, &ok, Some(json!(true)), &input);
+    assert!(evs.is_empty() && end["stop"].is_null(), "{evs:?} {end}");
+    let words = [vec![AMX_SET], amx(1, (AMX_IN + 0x388) | 1 << 62), vec![AMX_CLR, A64_RET]].concat();
+    let (_, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    let at = 0x100000 + 4 * (words.len() as u64 - 3);
+    assert_eq!(end["stop"], json!({ "kind": "access", "write": false, "addr": AMX_IN + 0x388, "size": 128, "pc": at }));
+    // Returning with AMX still on: a `frozen` stop naming `amx`, at the last instruction (ret).
+    let words = [vec![AMX_SET], amx(0, AMX_IN), vec![A64_RET]].concat();
+    let (evs, end, _) = run_a64(&mut p, &words, Some(json!(true)), &input);
+    assert!(evs.is_empty(), "{evs:?}");
+    assert_eq!(end["stop"], json!({ "kind": "frozen", "name": "amx", "pc": 0x100000 + 4 * (words.len() as u64 - 1) }));
 }
 
 #[test]

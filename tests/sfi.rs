@@ -296,6 +296,14 @@ const ROUTINES: &[(&str, bool)] = &[
     ("examples/amx/outer16_mut_noset.bin", false),
     ("examples/amx/outer16_mut_oob.bin", false),
     ("examples/amx/outer16_mut_row.bin", false),
+    ("examples/amx/fma32.bin", false),
+    ("examples/amx/fma32_mut_bit.bin", false),
+    ("examples/amx/fma32_mut_noclr.bin", false),
+    ("examples/amx/fma32_mut_oob.bin", false),
+    ("examples/amx/fma32_mut_skip.bin", false),
+    // SMMLA / USMMLA / UMMLA are Advanced SIMD words (simd.vector_permute_extract).
+    ("examples/smmla/mmla.bin", true),
+    ("examples/smmla/mmla_mut_swap.bin", true),
 ];
 
 #[test]
@@ -346,4 +354,62 @@ fn example_routines_are_admitted_unless_they_violate_the_policy() {
         }
     }
     assert!(seen >= 10, "{seen}");
+}
+
+const AMX: &str = "aarch64-apple-amx-leaf-v1";
+
+#[test]
+fn the_amx_profile_admits_the_modelled_amx_words_only() {
+    // set, clr, ldx ldy stx sty ldz stz (op 0..=5), fma32 (12), mac16 (14), with any operand register.
+    let admitted = [0x00201220, 0x00201221, 0x00201000, 0x00201021, 0x0020104a, 0x00201073, 0x00201085, 0x002010be, 0x0020118a, 0x002011c3, 0x0020119e];
+    for w in admitted {
+        let (st, d) = check(&[w, RET], AMX);
+        assert_eq!(st, 0, "0x{w:08x}: {d:#}");
+        assert_eq!(check(&[w, RET], "aarch64-leaf-nopad-v1").0, 1, "0x{w:08x} outside the AMX profile");
+    }
+    // Other AMX ops (ldzi 6, extrx 8, fms32 13, fma16 15, vecint 18, genlut 22), op 17 operand 2, the
+    // padding words of the nopad base, and everything the base profile refuses.
+    for w in [0x002010c0, 0x00201100, 0x002011a0, 0x002011e0, 0x00201240, 0x002012c0, 0x00201222, 0xd503201f, 0xd503245f, 0xd4000001, 0xd61f0200] {
+        let (st, d) = check(&[w, RET], AMX);
+        assert_eq!((st, reasons(&d)), (1, vec![format!("0x{w:08x} not in the {AMX} allowlist")]));
+    }
+    // x18 / x30 and control flow rules are those of the base profile.
+    assert!(reasons(&check(&[0xd2800032, 0x00201220, RET], AMX).1)[0].contains("writes x18"));
+    assert!(reasons(&check(&[0x00201221], AMX).1)[0].contains("the last word must be B or RET"));
+    // The AMX routines: operand bits and set/clr balance are run-time properties, so the mutants with
+    // an unmodelled fma32 bit or no clr pass this policy; `mukoz check` holds or rejects them (tests/amx.rs).
+    for (path, allowed) in [
+        ("examples/amx/outer16.bin", true),
+        ("examples/amx/fma32.bin", true),
+        ("examples/amx/fma32_mut_bit.bin", true),
+        ("examples/amx/fma32_mut_noclr.bin", true),
+        ("fixtures/aarch64/add64.bin", true),
+        ("fixtures/aarch64/add64_mut_brk.bin", false),
+    ] {
+        let (st, v) = mukoz(&["sfi", "check", path, "--profile", AMX]);
+        assert_eq!((st, v["data"]["allowed"].clone()), (if allowed { 0 } else { 1 }, Value::Bool(allowed)), "{path}: {:#}", v["data"]["violations"]);
+    }
+}
+
+#[test]
+fn the_amx_profile_exports_the_nopad_table_plus_its_amx_rows() {
+    let (st, v) = mukoz(&["sfi", "export", "--profile", AMX]);
+    assert_eq!(st, 0);
+    let e = &v["data"];
+    let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&e["policy"]).unwrap()));
+    assert_eq!(e["policy_digest"], digest);
+    assert_eq!(digest, "6f98dbb9074adf5b73461ce8defe9e3701edc7be0b15c6b5bf037d70f7032dc5");
+    let nopad = mukoz(&["sfi", "export", "--profile", "aarch64-leaf-nopad-v1"]).1;
+    let amx_rows: Vec<&Value> = e["policy"]["rows"].as_array().unwrap().iter().filter(|r| r["class"].as_str().unwrap().starts_with("amx.")).collect();
+    assert_eq!(amx_rows.len(), 10);
+    assert_eq!(e["policy"]["rows"].as_array().unwrap().len(), nopad["data"]["policy"]["rows"].as_array().unwrap().len() + 10);
+    assert!(amx_rows.iter().all(|r| r["gpr_destination_fields"] == serde_json::json!([])));
+    assert!(e["policy"]["rules"]["amx"].as_str().unwrap().contains("run-time properties"));
+    let table = rows(e);
+    for (i, a) in table.iter().enumerate() {
+        for b in &table[i + 1..] {
+            assert!((a.value ^ b.value) & a.mask & b.mask != 0, "rows 0x{:08x}/0x{:08x} and 0x{:08x}/0x{:08x} overlap", a.mask, a.value, b.mask, b.value);
+        }
+    }
+    // The two existing profiles are unchanged (their pinned digests in export_is_the_table_check_interprets).
 }

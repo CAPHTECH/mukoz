@@ -1,0 +1,32 @@
+schema = "mukoz.suite/1"
+id = "simd.mmla.aarch64.apple"
+contract = "contract.toml"
+binding = "binding.aarch64_apple.toml"
+
+
+[artifact]
+path = "mmla.bin"
+
+# Boundary bytes (all 0x80 = INT8_MIN, 0x7f, 0xff, 0x01 patterns) and accumulators at the 32-bit wrap.
+[generate]
+seed = "20261129-mmla"
+random_cases = 256
+
+[generate.vars.acc]
+len = "bv64(16)"
+values = ["ffffff7fffffff7fffffff7fffffff7f", "00000080000000800000008000000080", "ffffffffffffffffffffffffffffffff", "00000000000000000000000000000000"]
+
+[generate.vars.n]
+len = "bv64(16)"
+values = ["80808080808080808080808080808080", "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f", "ffffffffffffffffffffffffffffffff", "807f01ff00fe7f80817e02fd03fc04fb"]
+
+[generate.vars.m]
+len = "bv64(16)"
+values = ["80808080808080808080808080808080", "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f", "ffffffffffffffffffffffffffffffff", "0102030405060708f8f7f6f5f4f3f2f1"]
+
+[generate.vars.out]
+len = "bv64(64)"
+
+[limits]
+instructions_per_case = 1000
+wall_ms_per_case = 1000

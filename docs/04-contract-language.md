@@ -328,7 +328,7 @@ kind = "return_to_sentinel"
 | `machine.returned` | Returned to the return address prepared at entry, with the correct SP (chapter 05 §5.3) |
 | `machine.abi.callee_saved` | The ABI's callee-saved registers equal their entry values |
 | `machine.abi.stack` | SP is restored, and alignment holds at the specified points |
-| `machine.abi.reserved` | Reserved registers are not used (example: x18 on Apple / Windows ARM64) |
+| `machine.abi.reserved` | Reserved registers are not used (example: x18 on Apple / Windows ARM64), and Apple AMX is off again at return (apple-arm64, emulated) |
 | `machine.memory.access` | Every access falls entirely within a permitted region |
 | `effects.no_forbidden` | No attempt at a forbidden effect |
 
@@ -442,7 +442,7 @@ This chapter is the design, and the implementation is a subset of it. **When the
 | Dependent generation | Variables referenced by `len` / `max` are generated first (a cycle is an error). If `len` exceeds the contract's `max_len`, the result is `PLAN_ERROR` (no truncation) |
 | `[limits]` | `instructions_per_case`, `wall_ms_per_case`, `max_cases` (upper limit 8192), `min_admitted_cases`. `guest_memory_bytes` / `trace_bytes_per_case` are not implemented |
 | Generation of region placement | `[generate] placement = "varied"` (default): shifts the start alignment of each region by 0 to 15 bytes per case (derived from the case's seed, so re-runs and regressions get the same placement). `"aligned"` fixes it to a 16-byte boundary. Relative placement between regions and placement at high addresses are not implemented |
-| machine claims | `machine.returned` (including SP restoration), `machine.abi.callee_saved`, `machine.abi.flags` (x86 DF), `machine.abi.reserved` (x18 of apple-arm64 only), `machine.memory.access`, `effects.no_forbidden`. `machine.abi.stack` is not an independent claim and is included in `machine.returned` |
+| machine claims | `machine.returned` (including SP restoration), `machine.abi.callee_saved`, `machine.abi.flags` (x86 DF), `machine.abi.reserved` (x18 of apple-arm64 only, and AMX left enabled at return: reason `AMX_LEFT_ENABLED`), `machine.memory.access`, `effects.no_forbidden`. `machine.abi.stack` is not an independent claim and is included in `machine.returned` |
 | Expressions | The typed expressions of 4.4. Integer literals state the width explicitly as `bvN(...)` (a bare integer in a contract is `CONTRACT_TYPE_ERROR`). `mukoz expr check` checks syntax only; types are checked when the contract is loaded |
 | Range of `forall` / `count` / `join` | Up to 65,536 per expression. `join i in a..b: <bytes>` concatenates the bodies (the result is up to 1 MiB) |
 | Additional functions | `dec(bv)`: unsigned decimal string (bytes). `u16le` / `u32le` / `u64le(bytes, off)`: little-endian reads (out of range is an evaluation error → INCONCLUSIVE) |
@@ -463,7 +463,7 @@ slot = { offset = 0x40, len = 16 }   # ⑦: the only bytes (file offsets) allowe
 ```
 
 - `max_bytes`: the artifact's length in bytes must not exceed it (ADR-32).
-- `sfi_profile`: `aarch64-leaf-v1` or `aarch64-leaf-nopad-v1` (ADR-28; chapter 07 §7.2). An AArch64 raw routine only.
+- `sfi_profile`: `aarch64-leaf-v1`, `aarch64-leaf-nopad-v1` or `aarch64-apple-amx-leaf-v1` (ADR-28; chapter 07 §7.2). An AArch64 raw routine only.
 - `base` and `slot`: the artifact must have the same length as `base`, and every byte outside `[offset, offset + len)` must equal `base`. Execution still starts at the Binding's entry, so the contract covers the whole routine with the new slot (ADR-33). `base` and `slot` are given together.
 
 All three are load-time checks: a failure prints no assessment (`ok` is false) and names the first violation.

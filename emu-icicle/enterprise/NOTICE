@@ -31,4 +31,5 @@ Summary of modifications by CAPH TECH Inc. (2026):
   instructions (`SDOT` vector & indexed element, `ADDV`, `UMAXV`, `UADDLV`,
   `CMEQ`/`CMGT`/`CMGE`/`CMHI`/`CMHS`/`CMTST`, `CNT`, `BSL`/`BIT`/`BIF`,
   `TBL`/`EXT`, `EOR3`, `PMULL`/`PMULL2`, `UQSUB`, `SRI`, exact single-rounding
-  `FMADD`/`FMSUB` (binary32), and vector `SCVTF`).
+  `FMADD`/`FMSUB` (binary32), and vector `SCVTF`), and ARMv8.6-A I8MM
+  `SMMLA`/`USMMLA`/`UMMLA` (32-bit wrapping matrix multiply-accumulate).

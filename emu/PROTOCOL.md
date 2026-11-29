@@ -59,15 +59,19 @@ bytes, on/off) starts off in every run. `mukoz-emu-icicle` implements this subse
 | Word | Operand | Effect |
 |---|---|---|
 | `set` `0x00201220`, `clr` `0x00201221` | — | AMX on (X, Y, Z zeroed) / off |
-| `ldx` `ldy` `stx` `sty` (op 0–3) | bits 0–55 address, 56–58 register; bits 59–63 zero | load / store 64 bytes |
+| `ldx` `ldy` `stx` `sty` (op 0–3) | bits 0–55 address, 56–58 register; bits 59–63 zero, except bit 62 on `ldx` / `ldy` | load / store 64 bytes; `ldx` / `ldy` with bit 62 load 128 bytes into registers `r` and `(r + 1) mod 8` |
 | `ldz` `stz` (op 4, 5) | bits 0–55 address, 56–61 Z row; bits 62–63 zero | load / store 64 bytes |
+| `fma32` (op 12) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row, 27 skip Z; every other bit zero | matrix mode, f32 lanes: `Z[(row & 3) + 4j][i] = fma(X[i], Y[j], Z)` for i, j in 0..16 (bit 27: `X[i] * Y[j]`), single rounding, subnormals kept, every NaN result `0x7fc00000` |
 | `mac16` (op 14) | bits 0–8 Y byte offset, 10–18 X byte offset, 20–25 Z row; every other bit zero | matrix mode, 16-bit lanes: `Z[2j + (row & 1)][i] += X[i] * Y[j]` (wrapping) for i, j in 0..32; X and Y lanes are read at the byte offset within the 512-byte X or Y pool, wrapping |
 
 An AMX word executes like any other instruction: it is counted, recorded in `ring` and `visited`,
 checked against `code`, `frozen` and `breaks`, and its memory operand must fall inside `allowed`
-(otherwise stop `access`, `size` 64) and be mapped (otherwise stop `fault`). Any other AMX word
+(otherwise stop `access`, `size` 64, or 128 for a pair load) and be mapped (otherwise stop `fault`).
+Reaching `until` with AMX still on ends the run with stop `frozen`, `name` `amx` (the caller's next
+`set` would trap). Any other AMX word
 — any op while AMX is off, a second `set`, op 17 with an operand other than 0 / 1, an op or
-operand bit outside the table, operand register 31 — gives the `interrupt` event `intno` 1
+operand bit outside the table (bit 62 on `ldz` and the stores: their second register wraps differently on
+the hardware), operand register 31 — gives the `interrupt` event `intno` 1
 (undefined instruction). The hardware (an M4 Max) traps with SIGILL for the first three.
 
 `mukoz-emu` (Unicorn) does not implement AMX and ignores the field: AMX words stay undefined

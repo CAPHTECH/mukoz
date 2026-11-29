@@ -285,9 +285,10 @@ impl Amx {
 
     /// Executes `w` at `pc`: `set` (op 17 operand 0, zeroes X, Y and Z), `clr` (operand 1), `ldx ldy stx sty ldz stz`
     /// (op 0..=5) with a 56-bit address and a register / row index and every other operand bit
-    /// zero, and `mac16` (op 14) in matrix mode with 16-bit X, Y and Z, X/Y byte offsets and
-    /// the Z row, every other operand bit zero. Memory operands go through `allowed` like any
-    /// other data access.
+    /// zero, except bit 62 on `ldx`/`ldy` (128 bytes into registers idx and idx+1 mod 8), `fma32`
+    /// (op 12) and `mac16` (op 14) in matrix mode with X/Y byte offsets and the Z row (and, for
+    /// fma32, bit 27: skip Z), every other operand bit zero. Validated on an M4 Max
+    /// (exp6/PHASE6_DESIGN.md §6.2). Memory operands go through `allowed` like any other data access.
     fn exec(&mut self, cpu: &mut Cpu, s: &mut State, regs: &Regs, pc: u64, w: u32) -> AmxDone {
         let (op, rn) = ((w >> 5) & 31, w & 31);
         if op == 17 {
@@ -304,36 +305,67 @@ impl Amx {
         let v = regs.read(cpu, &format!("x{rn}")).unwrap_or(0);
         match op {
             0..=5 => {
-                let (pool, idx_bits): (&mut [u8], u32) = match op {
-                    0 | 2 => (&mut self.x, 3),
-                    1 | 3 => (&mut self.y, 3),
-                    _ => (&mut self.z, 6),
+                // 128-byte pair: ldx / ldy only (stores wrap differently on the hardware).
+                let pair = op <= 1 && v >> 62 & 1 == 1;
+                let v = v & !((pair as u64) << 62);
+                let (pool, idx_bits, nregs): (&mut [u8], u32, usize) = match op {
+                    0 | 2 => (&mut self.x, 3, 8),
+                    1 | 3 => (&mut self.y, 3, 8),
+                    _ => (&mut self.z, 6, 64),
                 };
                 if v >> (56 + idx_bits) != 0 {
                     return AmxDone::Undefined;
                 }
                 let (addr, idx, write) = (v & ((1 << 56) - 1), (v >> 56) as usize, matches!(op, 2 | 3 | 5));
-                let reg = &mut pool[idx * 64..idx * 64 + 64];
-                s.last_access = Some((addr, 64, write, pc));
-                if !allowed_ok(&s.allowed, addr, 64, write) {
-                    s.set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": 64, "pc": pc }));
+                let size = if pair { 128 } else { 64 };
+                s.last_access = Some((addr, size, write, pc));
+                if !allowed_ok(&s.allowed, addr, size, write) {
+                    s.set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": size, "pc": pc }));
                     return AmxDone::Stopped;
                 }
-                let r = if write { cpu.mem.write_bytes(addr, reg, perm::WRITE) } else { cpu.mem.read_bytes(addr, reg, perm::READ) };
+                let mut buf = [0u8; 128];
+                let buf = &mut buf[..size as usize];
+                let regs: Vec<usize> = (0..size as usize / 64).map(|k| (idx + k) % nregs * 64).collect();
+                let r = if write {
+                    for (k, at) in regs.iter().enumerate() {
+                        buf[k * 64..k * 64 + 64].copy_from_slice(&pool[*at..at + 64]);
+                    }
+                    cpu.mem.write_bytes(addr, buf, perm::WRITE)
+                } else {
+                    cpu.mem.read_bytes(addr, buf, perm::READ).map(|()| {
+                        for (k, at) in regs.iter().enumerate() {
+                            pool[*at..at + 64].copy_from_slice(&buf[k * 64..k * 64 + 64]);
+                        }
+                    })
+                };
                 if r.is_err() {
-                    s.set_stop(json!({ "kind": "fault", "write": write, "addr": addr, "size": 64, "pc": pc }));
+                    s.set_stop(json!({ "kind": "fault", "write": write, "addr": addr, "size": size, "pc": pc }));
                     return AmxDone::Stopped;
+                }
+            }
+            // fma32: Z[(row & 3) + 4j][i] = fma(X[i], Y[j], Z) for f32 lanes i, j in 0..16 (bit 27: X[i] * Y[j]).
+            // Single rounding, subnormals kept, every NaN result is the default NaN (measured on an M4 Max).
+            12 if v & !(0x1ff | 0x1ff << 10 | 0x3f << 20 | 1 << 27) == 0 => {
+                let (yoff, xoff, zrow, skip_z) = ((v & 0x1ff) as usize, (v >> 10 & 0x1ff) as usize, (v >> 20 & 0x3f) as usize, v >> 27 & 1 == 1);
+                for j in 0..16 {
+                    let yv = f32::from_le_bytes(lane(&self.y, yoff + 4 * j));
+                    let row = ((zrow & 3) + 4 * j) * 64;
+                    for i in 0..16 {
+                        let z = &mut self.z[row + 4 * i..row + 4 * i + 4];
+                        let xv = f32::from_le_bytes(lane(&self.x, xoff + 4 * i));
+                        let r = if skip_z { xv * yv } else { xv.mul_add(yv, f32::from_le_bytes([z[0], z[1], z[2], z[3]])) };
+                        z.copy_from_slice(&if r.is_nan() { 0x7fc0_0000u32.to_le_bytes() } else { r.to_le_bytes() });
+                    }
                 }
             }
             14 if v & !(0x1ff | 0x1ff << 10 | 0x3f << 20) == 0 => {
                 let (yoff, xoff, zrow) = ((v & 0x1ff) as usize, (v >> 10 & 0x1ff) as usize, (v >> 20 & 0x3f) as usize);
-                let lane = |pool: &[u8; 512], off: usize, i: usize| i16::from_le_bytes([pool[(off + 2 * i) % 512], pool[(off + 2 * i + 1) % 512]]);
                 for j in 0..32 {
-                    let yv = lane(&self.y, yoff, j);
+                    let yv = i16::from_le_bytes(lane(&self.y, yoff + 2 * j));
                     let row = (j * 2 + (zrow & 1)) * 64;
                     for i in 0..32 {
                         let z = &mut self.z[row + 2 * i..row + 2 * i + 2];
-                        let acc = i16::from_le_bytes([z[0], z[1]]).wrapping_add(lane(&self.x, xoff, i).wrapping_mul(yv));
+                        let acc = i16::from_le_bytes([z[0], z[1]]).wrapping_add(i16::from_le_bytes(lane(&self.x, xoff + 2 * i)).wrapping_mul(yv));
                         z.copy_from_slice(&acc.to_le_bytes());
                     }
                 }
@@ -342,6 +374,11 @@ impl Amx {
         }
         AmxDone::Executed
     }
+}
+
+/// `N` bytes of the 512-byte X or Y pool at byte offset `off`, wrapping.
+fn lane<const N: usize>(pool: &[u8; 512], off: usize) -> [u8; N] {
+    std::array::from_fn(|b| pool[(off + b) % 512])
 }
 
 /// Answer machine operations until the client says `continue` (true) or `stop` (false).
@@ -838,6 +875,12 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
     }
     let elapsed = started.elapsed().as_millis() as u64;
     let pc = vm.cpu.read_pc();
+    // Returning with AMX still enabled makes the caller's next `set` trap: a reserved-state stop.
+    if amx.as_ref().is_some_and(|a| a.on) && error.is_none() && pc == until {
+        let mut s = st.borrow_mut();
+        let from = s.last_pc();
+        s.set_stop(json!({ "kind": "frozen", "name": "amx", "pc": from }));
+    }
     let sp = vm.cpu.read_reg(regs.sp);
     let mut s = st.borrow_mut();
     let mut visited: Vec<(u64, u32)> = s.visited.iter().copied().collect();

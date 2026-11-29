@@ -227,3 +227,56 @@ fn amx_emulation_agrees_with_the_hardware() {
     assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
     assert_eq!(claim(&m, "amx.outer16/outer_product")["evaluation"], "VIOLATED");
 }
+
+/// Whether the emulator in use carries the Enterprise SLEIGH pack (SMMLA and SDOT semantics).
+fn enterprise_engine(v: &Value) -> bool {
+    v["data"]["assessment"]["scope"]["platform"]["emulated"]["engine"].as_str().unwrap_or("").contains("enterprise edition")
+}
+
+/// SMMLA, USMMLA, UMMLA (and SMMLA with Vd == Vn) agree byte for byte with the hardware over 381
+/// cases (boundary bytes and accumulators at the 32-bit wrap, then random). With the Community
+/// SLEIGH tree the emulator keeps the upstream pcodeop stubs, so the same suite holds.
+#[test]
+fn smmla_family_emulation_agrees_with_the_hardware() {
+    let dir = root().join("examples/smmla");
+    let pol = policy(&[&dir]);
+    let i8mm = Command::new("sysctl").args(["-n", "hw.optional.arm.FEAT_I8MM"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "1").unwrap_or(false);
+    if !i8mm {
+        eprintln!("{}", serde_json::json!({ "skipped": "FEAT_I8MM_UNAVAILABLE" }));
+        return;
+    }
+    let suite = "examples/smmla/suite.diff.aarch64_apple.toml";
+    let v = check(suite, &dir.join("mmla.bin"), &pol, &[]);
+    if !enterprise_engine(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        assert!(v["data"]["assessment"]["reasons"].to_string().contains("UNSUPPORTED_DURING_RUN"));
+        return;
+    }
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(v["data"]["assessment"]["scope"]["cases_completed"], 381);
+    assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    let m = check(suite, &dir.join("mmla_mut_swap.bin"), &pol, &[]);
+    assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
+    assert_eq!(claim(&m, "simd.mmla/smmla")["evaluation"], "VIOLATED");
+    assert_eq!(claim(&m, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+}
+
+/// AMX fma32 with pair loads: the emulator and the hardware agree byte for byte on arbitrary bit
+/// patterns (NaN results are the default NaN, subnormals kept) and, under Enterprise, the float
+/// contract holds under both executors.
+#[test]
+fn amx_fma32_emulation_agrees_with_the_hardware() {
+    let dir = root().join("examples/amx");
+    let pol = policy(&[&dir]);
+    if !amx_available(&pol) {
+        return;
+    }
+    let v = check("examples/amx/suite.fma32_bits.diff.aarch64_apple.toml", &dir.join("fma32.bin"), &pol, &[]);
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    if cfg!(feature = "enterprise") {
+        let v = check("examples/amx/suite.fma32.diff.aarch64_apple.toml", &dir.join("fma32.bin"), &pol, &[]);
+        assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+        assert_eq!(claim(&v, "differential.emulated_vs_native-routine")["evaluation"], "SATISFIED_IN_SCOPE");
+    }
+}

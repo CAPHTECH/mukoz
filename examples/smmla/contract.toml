@@ -1,0 +1,41 @@
+schema = "mukoz.contract/1"
+id = "simd.mmla"
+boundary = "routine"
+modifies = ["out"]
+
+# Vd.S[2i+j] += sum_k Vn.B[8i+k] * Vm.B[8j+k] (i, j in 0..2), 32-bit wrapping, for SMMLA (s8 x s8),
+# USMMLA (u8 x s8) and UMMLA (u8 x u8) from the same acc, n and m; the fourth result is SMMLA with
+# Vd == Vn (accumulator = n). out holds the four results, 16 bytes each.
+[inputs]
+acc = { type = "bytes", max_len = 16 }
+n = { type = "bytes", max_len = 16 }
+m = { type = "bytes", max_len = 16 }
+
+[state]
+out = { type = "bytes", max_len = 64 }
+
+[[requires]]
+id = "sizes"
+expr = "len(input.acc) == bv64(16) and len(input.n) == bv64(16) and len(input.m) == bv64(16) and len(before.out) == bv64(64)"
+
+[[ensures]]
+id = "smmla"
+expr = "(forall i in bv64(0)..bv64(2): forall j in bv64(0)..bv64(2): u32le(after.out, bv64(0) + (i * bv64(2) + j) * bv64(4)) == u32le(input.acc, (i * bv64(2) + j) * bv64(4)) + (sext(input.n[i * bv64(8) + bv64(0)], 32) * sext(input.m[j * bv64(8) + bv64(0)], 32)) + (sext(input.n[i * bv64(8) + bv64(1)], 32) * sext(input.m[j * bv64(8) + bv64(1)], 32)) + (sext(input.n[i * bv64(8) + bv64(2)], 32) * sext(input.m[j * bv64(8) + bv64(2)], 32)) + (sext(input.n[i * bv64(8) + bv64(3)], 32) * sext(input.m[j * bv64(8) + bv64(3)], 32)) + (sext(input.n[i * bv64(8) + bv64(4)], 32) * sext(input.m[j * bv64(8) + bv64(4)], 32)) + (sext(input.n[i * bv64(8) + bv64(5)], 32) * sext(input.m[j * bv64(8) + bv64(5)], 32)) + (sext(input.n[i * bv64(8) + bv64(6)], 32) * sext(input.m[j * bv64(8) + bv64(6)], 32)) + (sext(input.n[i * bv64(8) + bv64(7)], 32) * sext(input.m[j * bv64(8) + bv64(7)], 32)))"
+
+[[ensures]]
+id = "usmmla"
+expr = "(forall i in bv64(0)..bv64(2): forall j in bv64(0)..bv64(2): u32le(after.out, bv64(16) + (i * bv64(2) + j) * bv64(4)) == u32le(input.acc, (i * bv64(2) + j) * bv64(4)) + (zext(input.n[i * bv64(8) + bv64(0)], 32) * sext(input.m[j * bv64(8) + bv64(0)], 32)) + (zext(input.n[i * bv64(8) + bv64(1)], 32) * sext(input.m[j * bv64(8) + bv64(1)], 32)) + (zext(input.n[i * bv64(8) + bv64(2)], 32) * sext(input.m[j * bv64(8) + bv64(2)], 32)) + (zext(input.n[i * bv64(8) + bv64(3)], 32) * sext(input.m[j * bv64(8) + bv64(3)], 32)) + (zext(input.n[i * bv64(8) + bv64(4)], 32) * sext(input.m[j * bv64(8) + bv64(4)], 32)) + (zext(input.n[i * bv64(8) + bv64(5)], 32) * sext(input.m[j * bv64(8) + bv64(5)], 32)) + (zext(input.n[i * bv64(8) + bv64(6)], 32) * sext(input.m[j * bv64(8) + bv64(6)], 32)) + (zext(input.n[i * bv64(8) + bv64(7)], 32) * sext(input.m[j * bv64(8) + bv64(7)], 32)))"
+
+[[ensures]]
+id = "ummla"
+expr = "(forall i in bv64(0)..bv64(2): forall j in bv64(0)..bv64(2): u32le(after.out, bv64(32) + (i * bv64(2) + j) * bv64(4)) == u32le(input.acc, (i * bv64(2) + j) * bv64(4)) + (zext(input.n[i * bv64(8) + bv64(0)], 32) * zext(input.m[j * bv64(8) + bv64(0)], 32)) + (zext(input.n[i * bv64(8) + bv64(1)], 32) * zext(input.m[j * bv64(8) + bv64(1)], 32)) + (zext(input.n[i * bv64(8) + bv64(2)], 32) * zext(input.m[j * bv64(8) + bv64(2)], 32)) + (zext(input.n[i * bv64(8) + bv64(3)], 32) * zext(input.m[j * bv64(8) + bv64(3)], 32)) + (zext(input.n[i * bv64(8) + bv64(4)], 32) * zext(input.m[j * bv64(8) + bv64(4)], 32)) + (zext(input.n[i * bv64(8) + bv64(5)], 32) * zext(input.m[j * bv64(8) + bv64(5)], 32)) + (zext(input.n[i * bv64(8) + bv64(6)], 32) * zext(input.m[j * bv64(8) + bv64(6)], 32)) + (zext(input.n[i * bv64(8) + bv64(7)], 32) * zext(input.m[j * bv64(8) + bv64(7)], 32)))"
+
+[[ensures]]
+id = "smmla_aliased"
+expr = "(forall i in bv64(0)..bv64(2): forall j in bv64(0)..bv64(2): u32le(after.out, bv64(48) + (i * bv64(2) + j) * bv64(4)) == u32le(input.n, (i * bv64(2) + j) * bv64(4)) + (sext(input.n[i * bv64(8) + bv64(0)], 32) * sext(input.m[j * bv64(8) + bv64(0)], 32)) + (sext(input.n[i * bv64(8) + bv64(1)], 32) * sext(input.m[j * bv64(8) + bv64(1)], 32)) + (sext(input.n[i * bv64(8) + bv64(2)], 32) * sext(input.m[j * bv64(8) + bv64(2)], 32)) + (sext(input.n[i * bv64(8) + bv64(3)], 32) * sext(input.m[j * bv64(8) + bv64(3)], 32)) + (sext(input.n[i * bv64(8) + bv64(4)], 32) * sext(input.m[j * bv64(8) + bv64(4)], 32)) + (sext(input.n[i * bv64(8) + bv64(5)], 32) * sext(input.m[j * bv64(8) + bv64(5)], 32)) + (sext(input.n[i * bv64(8) + bv64(6)], 32) * sext(input.m[j * bv64(8) + bv64(6)], 32)) + (sext(input.n[i * bv64(8) + bv64(7)], 32) * sext(input.m[j * bv64(8) + bv64(7)], 32)))"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

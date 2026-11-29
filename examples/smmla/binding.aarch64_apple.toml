@@ -1,0 +1,38 @@
+schema = "mukoz.binding/1"
+id = "simd.mmla@aarch64-apple"
+contract = "simd.mmla"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(out)"
+x1 = "addr(acc)"
+x2 = "addr(n)"
+x3 = "addr(m)"
+
+[regions.out]
+size = "len(before.out)"
+init = "before.out"
+access = "w"
+observe_as = "after.out"
+
+[regions.acc]
+size = "len(input.acc)"
+init = "input.acc"
+access = "r"
+
+[regions.n]
+size = "len(input.n)"
+init = "input.n"
+access = "r"
+
+[regions.m]
+size = "len(input.m)"
+init = "input.m"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

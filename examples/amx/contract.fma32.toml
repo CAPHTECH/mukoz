@@ -1,0 +1,38 @@
+schema = "mukoz.contract/1"
+id = "amx.fma32"
+boundary = "routine"
+modifies = ["out"]
+
+# Apple AMX fma32, matrix mode (examples/amx/fma32.s). The hardware result is a single-rounding fma;
+# this contract bounds it against f32_mul + f32_add (two roundings): |out - (x*y + z)| <= 2^-21 (|x*y| + |z|)
+# + 2^-126. The skip-Z product is exact. Inputs are finite with |v| < 2^33, so no NaN rule is asserted
+# (AMX returns the default NaN, the f32 builtins follow FPProcessNaNs). Mukoz Enterprise (f32 builtins).
+[inputs]
+x = { type = "bytes", max_len = 128 }
+y = { type = "bytes", max_len = 128 }
+z = { type = "bytes", max_len = 1024 }
+
+[state]
+out = { type = "bytes", max_len = 2048 }
+
+[[requires]]
+id = "sizes"
+expr = "len(input.x) == bv64(128) and len(input.y) == bv64(128) and len(input.z) == bv64(1024) and len(before.out) == bv64(2048)"
+
+[[requires]]
+id = "finite_bounded"
+expr = "(forall k in bv64(0)..bv64(32): ule(u32le(input.x, k * bv64(4)) & bv32(0x7f800000), bv32(0x4f800000))) and (forall k in bv64(0)..bv64(32): ule(u32le(input.y, k * bv64(4)) & bv32(0x7f800000), bv32(0x4f800000))) and (forall k in bv64(0)..bv64(256): ule(u32le(input.z, k * bv64(4)) & bv32(0x7f800000), bv32(0x4f800000)))"
+
+[[ensures]]
+id = "fma_accumulate"
+expr = "forall j in bv64(0)..bv64(16): forall i in bv64(0)..bv64(16): ule(f32_add(u32le(after.out, (j * bv64(16) + i) * bv64(4)), f32_add(f32_mul(u32le(input.x, bv64(8) + i * bv64(4)), u32le(input.y, bv64(36) + j * bv64(4))), u32le(input.z, (j * bv64(16) + i) * bv64(4))) ^ bv32(0x80000000)) & bv32(0x7fffffff), f32_add(f32_mul(bv32(0x35000000), f32_add(f32_mul(u32le(input.x, bv64(8) + i * bv64(4)), u32le(input.y, bv64(36) + j * bv64(4))) & bv32(0x7fffffff), u32le(input.z, (j * bv64(16) + i) * bv64(4)) & bv32(0x7fffffff))), bv32(0x00800000)))"
+
+[[ensures]]
+id = "skip_z_product"
+expr = "forall j in bv64(0)..bv64(16): forall i in bv64(0)..bv64(16): u32le(after.out, bv64(1024) + (j * bv64(16) + i) * bv64(4)) == f32_mul(u32le(input.x, i * bv64(4)), u32le(input.y, j * bv64(4)))"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

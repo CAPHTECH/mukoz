@@ -88,3 +88,68 @@ fn storing_the_wrong_z_row_is_rejected() {
     assert_eq!(admission(&v), "REJECT", "{:#}", v["data"]["assessment"]);
     assert_eq!(v["data"]["findings"][0]["property"], "amx.outer16/outer_product");
 }
+
+const FMA32: &str = "examples/amx/suite.fma32.aarch64_apple.toml";
+/// The same routine under a contract that asserts no value (Community: no f32 builtins needed).
+const FMA32_BITS: &str = "examples/amx/suite.fma32_bits.aarch64_apple.toml";
+
+#[test]
+fn fma32_with_pair_loads_is_accepted_under_the_float_contract() {
+    let v = check(FMA32, None);
+    if !cfg!(feature = "enterprise") {
+        assert_eq!(v["ok"], false, "{v:#}");
+        assert!(v.to_string().contains("ENTERPRISE_FEATURE_REQUIRED"), "{v:#}");
+        return;
+    }
+    if unicorn(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        return;
+    }
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    assert_eq!(v["data"]["assessment"]["scope"]["cases_completed"], 257);
+    let m = check(FMA32, Some("examples/amx/fma32_mut_skip.bin"));
+    assert_eq!(admission(&m), "REJECT", "{:#}", m["data"]["assessment"]);
+    assert_eq!(m["data"]["findings"][0]["property"], "amx.fma32/skip_z_product");
+}
+
+#[test]
+fn an_unmodelled_fma32_operand_bit_is_unsupported_not_accepted() {
+    let v = check(FMA32_BITS, None);
+    if unicorn(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        return;
+    }
+    assert_eq!(admission(&v), "ACCEPT_WITHIN_SCOPE", "{:#}", v["data"]["assessment"]);
+    let m = check(FMA32_BITS, Some("examples/amx/fma32_mut_bit.bin"));
+    assert_eq!(admission(&m), "HOLD", "{:#}", m["data"]["assessment"]);
+    assert!(reasons(&m).contains("UNSUPPORTED_DURING_RUN"), "{}", reasons(&m));
+}
+
+#[test]
+fn a_pair_load_past_the_region_is_a_128_byte_memory_violation() {
+    let v = check(FMA32_BITS, Some("examples/amx/fma32_mut_oob.bin"));
+    if unicorn(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        return;
+    }
+    assert_eq!(admission(&v), "REJECT", "{:#}", v["data"]["assessment"]);
+    let f = &v["data"]["findings"][0];
+    assert_eq!(f["property"], "machine.memory.access");
+    assert_eq!(f["stop"]["size"], 128);
+    assert_eq!(f["stop"]["pc_offset"], "0xc");
+    assert!(f["stop"]["detail"].as_str().unwrap().contains("8 bytes past the end of region `x`"), "{}", f["stop"]);
+}
+
+#[test]
+fn returning_with_amx_enabled_violates_the_reserved_state() {
+    let v = check(FMA32_BITS, Some("examples/amx/fma32_mut_noclr.bin"));
+    if unicorn(&v) {
+        assert_eq!(admission(&v), "HOLD", "{:#}", v["data"]["assessment"]);
+        return;
+    }
+    assert_eq!(admission(&v), "REJECT", "{:#}", v["data"]["assessment"]);
+    let f = &v["data"]["findings"][0];
+    assert_eq!(f["property"], "machine.abi.reserved");
+    assert_eq!(f["stop"]["register"], "amx");
+    assert_eq!(f["reason"], "AMX_LEFT_ENABLED");
+}

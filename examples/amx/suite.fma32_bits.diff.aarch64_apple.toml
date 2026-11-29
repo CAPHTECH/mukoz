@@ -1,0 +1,29 @@
+schema = "mukoz.suite/1"
+id = "amx.fma32_bits.aarch64.apple.diff"
+contract = "contract.fma32_bits.toml"
+binding = "binding.fma32_bits.aarch64_apple.toml"
+executors = ["emulated", "native-routine"]
+
+[artifact]
+path = "fma32.bin"
+
+# Uniformly random bytes: about one f32 lane in 128 is a NaN or an infinity.
+[generate]
+seed = "20261129-fma32-bits"
+random_cases = 256
+
+[generate.vars.x]
+len = "bv64(128)"
+
+[generate.vars.y]
+len = "bv64(128)"
+
+[generate.vars.z]
+len = "bv64(1024)"
+
+[generate.vars.out]
+len = "bv64(2048)"
+
+[limits]
+instructions_per_case = 10000
+wall_ms_per_case = 2000

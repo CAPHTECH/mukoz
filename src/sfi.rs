@@ -16,6 +16,8 @@ use std::path::Path;
 pub const DEFAULT_PROFILE: &str = "aarch64-leaf-v1";
 /// `aarch64-leaf-v1` without NOP and BTI (② NOP-free code).
 const NOPAD_PROFILE: &str = "aarch64-leaf-nopad-v1";
+/// `aarch64-leaf-nopad-v1` plus the Apple AMX words that `mukoz-emu-icicle` models (exp6/PHASE6_DESIGN.md §6.3).
+const AMX_PROFILE: &str = "aarch64-apple-amx-leaf-v1";
 const SCOPE: &str = "instruction-subset and closed-control-flow policy; it gives no memory isolation, and faults (memory accesses, undefined instructions) are not prevented";
 
 #[derive(Clone, Copy, PartialEq)]
@@ -208,11 +210,28 @@ const TABLE: &[Row] = &[
     r("fp.one_source", 0xFF20_7C00, 0x1E20_4000, NONE),
 ];
 
+/// Apple AMX words (`0x00201000 | op << 5 | Xn`) admitted by the AMX profile: `set`, `clr`, and the load,
+/// store, fma32 and mac16 ops with any operand register. The operand is a value read from `Xn` (no GPR is
+/// written); which operand bits a run may use is decided when it runs (the emulator holds on unmodelled ones).
+const AMX_TABLE: &[Row] = &[
+    r("amx.set", 0xFFFF_FFFF, 0x0020_1220, NONE),
+    r("amx.clr", 0xFFFF_FFFF, 0x0020_1221, NONE),
+    r("amx.ldx", 0xFFFF_FFE0, 0x0020_1000, NONE),
+    r("amx.ldy", 0xFFFF_FFE0, 0x0020_1020, NONE),
+    r("amx.stx", 0xFFFF_FFE0, 0x0020_1040, NONE),
+    r("amx.sty", 0xFFFF_FFE0, 0x0020_1060, NONE),
+    r("amx.ldz", 0xFFFF_FFE0, 0x0020_1080, NONE),
+    r("amx.stz", 0xFFFF_FFE0, 0x0020_10A0, NONE),
+    r("amx.fma32", 0xFFFF_FFE0, 0x0020_1180, NONE),
+    r("amx.mac16", 0xFFFF_FFE0, 0x0020_11C0, NONE),
+];
+
 fn rows(profile: &str) -> Result<Vec<&'static Row>> {
     match profile {
         DEFAULT_PROFILE => Ok(TABLE.iter().collect()),
         NOPAD_PROFILE => Ok(TABLE.iter().filter(|r| !r.pad).collect()),
-        p => bail!("UNSUPPORTED_FEATURE: SFI profile `{p}` (known: {DEFAULT_PROFILE}, {NOPAD_PROFILE})"),
+        AMX_PROFILE => Ok(TABLE.iter().filter(|r| !r.pad).chain(AMX_TABLE).collect()),
+        p => bail!("UNSUPPORTED_FEATURE: SFI profile `{p}` (known: {DEFAULT_PROFILE}, {NOPAD_PROFILE}, {AMX_PROFILE})"),
     }
 }
 
@@ -264,7 +283,7 @@ fn violations(code: &[u8], profile: &str) -> Result<Vec<Violation>> {
 /// The canonical policy object `check` interprets; `sfi export` prints it and its digest.
 fn policy(profile: &str) -> Result<serde_json::Value> {
     let table = rows(profile)?;
-    Ok(json!({
+    let mut p = json!({
         "profile": profile,
         "isa": "aarch64",
         "scope": SCOPE,
@@ -283,7 +302,11 @@ fn policy(profile: &str) -> Result<serde_json::Value> {
             "direct_branch_target": "imm26 at [25:0], imm19 at [23:5], imm14 at [18:5], times 4 (so 4-aligned), added to the word's offset; the target must lie in [0, length)",
             "last_word": "the last word must match a row with branch imm26 (B) or ret (RET x30)",
         },
-    }))
+    });
+    if profile == AMX_PROFILE {
+        p["rules"]["amx"] = json!("amx.* rows read their operand from Xn and write no general-purpose register; set/clr balance and operand bits are run-time properties (mukoz check), not part of this policy");
+    }
+    Ok(p)
 }
 
 fn policy_digest(policy: &serde_json::Value) -> String {

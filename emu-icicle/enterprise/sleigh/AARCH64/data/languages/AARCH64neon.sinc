@@ -30743,10 +30743,59 @@ unimpl
 # x4e80a400/mask=xffe0fc00 NOT MATCHED BY ANY CONSTRUCTOR
 # b_0031=01001110100.....101001..........
 
+# Vd.S[2i+j] += sum_k Vn.B[8i+k] * Vm.B[8j+k] (i, j in 0..2), 32-bit wrapping; no saturation.
+macro smmla_dot(out, acc, n, m) {
+	local a0:4 = sext(n[0,8]); local b0:4 = sext(m[0,8]);
+	local a1:4 = sext(n[8,8]); local b1:4 = sext(m[8,8]);
+	local a2:4 = sext(n[16,8]); local b2:4 = sext(m[16,8]);
+	local a3:4 = sext(n[24,8]); local b3:4 = sext(m[24,8]);
+	local a4:4 = sext(n[32,8]); local b4:4 = sext(m[32,8]);
+	local a5:4 = sext(n[40,8]); local b5:4 = sext(m[40,8]);
+	local a6:4 = sext(n[48,8]); local b6:4 = sext(m[48,8]);
+	local a7:4 = sext(n[56,8]); local b7:4 = sext(m[56,8]);
+	out = acc + (a0 * b0) + (a1 * b1) + (a2 * b2) + (a3 * b3) + (a4 * b4) + (a5 * b5) + (a6 * b6) + (a7 * b7);
+}
+macro usmmla_dot(out, acc, n, m) {
+	local a0:4 = zext(n[0,8]); local b0:4 = sext(m[0,8]);
+	local a1:4 = zext(n[8,8]); local b1:4 = sext(m[8,8]);
+	local a2:4 = zext(n[16,8]); local b2:4 = sext(m[16,8]);
+	local a3:4 = zext(n[24,8]); local b3:4 = sext(m[24,8]);
+	local a4:4 = zext(n[32,8]); local b4:4 = sext(m[32,8]);
+	local a5:4 = zext(n[40,8]); local b5:4 = sext(m[40,8]);
+	local a6:4 = zext(n[48,8]); local b6:4 = sext(m[48,8]);
+	local a7:4 = zext(n[56,8]); local b7:4 = sext(m[56,8]);
+	out = acc + (a0 * b0) + (a1 * b1) + (a2 * b2) + (a3 * b3) + (a4 * b4) + (a5 * b5) + (a6 * b6) + (a7 * b7);
+}
+macro ummla_dot(out, acc, n, m) {
+	local a0:4 = zext(n[0,8]); local b0:4 = zext(m[0,8]);
+	local a1:4 = zext(n[8,8]); local b1:4 = zext(m[8,8]);
+	local a2:4 = zext(n[16,8]); local b2:4 = zext(m[16,8]);
+	local a3:4 = zext(n[24,8]); local b3:4 = zext(m[24,8]);
+	local a4:4 = zext(n[32,8]); local b4:4 = zext(m[32,8]);
+	local a5:4 = zext(n[40,8]); local b5:4 = zext(m[40,8]);
+	local a6:4 = zext(n[48,8]); local b6:4 = zext(m[48,8]);
+	local a7:4 = zext(n[56,8]); local b7:4 = zext(m[56,8]);
+	out = acc + (a0 * b0) + (a1 * b1) + (a2 * b2) + (a3 * b3) + (a4 * b4) + (a5 * b5) + (a6 * b6) + (a7 * b7);
+}
+
 :smmla Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B
-is b_2131=0b01001110100 & Rm_VPR128.16B & b_1015=0b101001  & Rn_VPR128.16B & Rd_VPR128.4S
+is b_2131=0b01001110100 & Rm_VPR128.16B & b_1015=0b101001  & Rn_VPR128.16B & Rd_VPR128.4S & Zd
 {
-	Rd_VPR128.4S = NEON_smmla(Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B);
+	local n0:8 = Rn_VPR128.16B[0,64];  local n1:8 = Rn_VPR128.16B[64,64];
+	local m0:8 = Rm_VPR128.16B[0,64];  local m1:8 = Rm_VPR128.16B[64,64];
+	local d0:4 = Rd_VPR128.4S[0,32];
+	local d1:4 = Rd_VPR128.4S[32,32];
+	local d2:4 = Rd_VPR128.4S[64,32];
+	local d3:4 = Rd_VPR128.4S[96,32];
+	smmla_dot(d0, d0, n0, m0);
+	smmla_dot(d1, d1, n0, m1);
+	smmla_dot(d2, d2, n1, m0);
+	smmla_dot(d3, d3, n1, m1);
+	Rd_VPR128.4S[0,32] = d0;
+	Rd_VPR128.4S[32,32] = d1;
+	Rd_VPR128.4S[64,32] = d2;
+	Rd_VPR128.4S[96,32] = d3;
+	zext_zq(Zd);
 }
 
 # C7.2.336 SUDOT (by element) page C7-2795 line 163341 MATCH x0f00f000/mask=xbfc0f400
@@ -30775,9 +30824,23 @@ is b_3131=0b0 & Q=1 & b_2229=0b00111100 & Re_VPR128.H.vIndexHL & b_1215=0b1111 &
 # SMACRO(pseudo) ARG1 ARG2 ARG3 &=NEON_ummla/3@1
 # b_0031=01101110100.....101001..........
 :ummla Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B
-is b_2131=0b01101110100 & Rm_VPR128.16B & b_1015=0b101001 & Rn_VPR128.16B & Rd_VPR128.4S
+is b_2131=0b01101110100 & Rm_VPR128.16B & b_1015=0b101001 & Rn_VPR128.16B & Rd_VPR128.4S & Zd
 {
-	Rd_VPR128.4S = NEON_ummla(Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B, 1:1);
+	local n0:8 = Rn_VPR128.16B[0,64];  local n1:8 = Rn_VPR128.16B[64,64];
+	local m0:8 = Rm_VPR128.16B[0,64];  local m1:8 = Rm_VPR128.16B[64,64];
+	local d0:4 = Rd_VPR128.4S[0,32];
+	local d1:4 = Rd_VPR128.4S[32,32];
+	local d2:4 = Rd_VPR128.4S[64,32];
+	local d3:4 = Rd_VPR128.4S[96,32];
+	ummla_dot(d0, d0, n0, m0);
+	ummla_dot(d1, d1, n0, m1);
+	ummla_dot(d2, d2, n1, m0);
+	ummla_dot(d3, d3, n1, m1);
+	Rd_VPR128.4S[0,32] = d0;
+	Rd_VPR128.4S[32,32] = d1;
+	Rd_VPR128.4S[64,32] = d2;
+	Rd_VPR128.4S[96,32] = d3;
+	zext_zq(Zd);
 }
 
 # C7.2.388 USDOT (vector) page C7-2907 line 169709 MATCH x0e809c00/mask=xbfe0fc00
@@ -30826,7 +30889,21 @@ is b_3131=0b0 & Q=1 & b_2229=0b00111110 & Re_VPR128.H.vIndexHL & b_1215=0b1111 &
 # x4e80ac00/mask=xffe0fc00 NOT MATCHED BY ANY CONSTRUCTOR
 # b_0031=01001110100.....101011..........
 :usmmla Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B
-is b_2131=0b01001110100 & Rm_VPR128.16B & b_1015=0b101011 & Rn_VPR128.16B & Rd_VPR128.4S
+is b_2131=0b01001110100 & Rm_VPR128.16B & b_1015=0b101011 & Rn_VPR128.16B & Rd_VPR128.4S & Zd
 {
-	Rd_VPR128.4S = NEON_usmmla(Rd_VPR128.4S, Rn_VPR128.16B, Rm_VPR128.16B, 1:1);
+	local n0:8 = Rn_VPR128.16B[0,64];  local n1:8 = Rn_VPR128.16B[64,64];
+	local m0:8 = Rm_VPR128.16B[0,64];  local m1:8 = Rm_VPR128.16B[64,64];
+	local d0:4 = Rd_VPR128.4S[0,32];
+	local d1:4 = Rd_VPR128.4S[32,32];
+	local d2:4 = Rd_VPR128.4S[64,32];
+	local d3:4 = Rd_VPR128.4S[96,32];
+	usmmla_dot(d0, d0, n0, m0);
+	usmmla_dot(d1, d1, n0, m1);
+	usmmla_dot(d2, d2, n1, m0);
+	usmmla_dot(d3, d3, n1, m1);
+	Rd_VPR128.4S[0,32] = d0;
+	Rd_VPR128.4S[32,32] = d1;
+	Rd_VPR128.4S[64,32] = d2;
+	Rd_VPR128.4S[96,32] = d3;
+	zext_zq(Zd);
 }

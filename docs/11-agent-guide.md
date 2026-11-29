@@ -204,3 +204,15 @@ the emulator's supported model and enumerated cases. They do not infer authoriza
 prove complete ABI compliance or control-flow integrity, or establish a real application's
 network policy. Module monitors also do not enforce separate per-callee memory permissions
 ([12](12-process-and-modules.md)).
+
+## 11.10 Binary-native workflows and agent skill
+
+An operational quick-reference skill for agents using all ten binary-native workflows lives in [skills/mukoz/SKILL.md](../skills/mukoz/SKILL.md). The new capabilities added on top of the loop above are:
+
+- **Load-time artifact checks (`Suite` `[artifact]`):** `max_bytes` (`ARTIFACT_TOO_LARGE`), `sfi_profile` (`aarch64-leaf-v1` / `aarch64-leaf-nopad-v1` / `aarch64-apple-amx-leaf-v1`, `SFI_VIOLATION`), and `base` + `slot = { offset, len }` (`SLOT_MISMATCH`) ([04 §4.10](04-contract-language.md#artifact-checks-and-patch-sweeps-2026-11-29)).
+- **Per-case instruction patching (`Binding` `[[patch]]`):** Sweep `aarch64_add_imm12`, `aarch64_movz_movk64`, `aarch64_b_imm26`, `u32_le`, or `u64_le` template fields from contract inputs ([04 §4.10](04-contract-language.md#artifact-checks-and-patch-sweeps-2026-11-29)).
+- **AArch64 instruction-subset policy (`mukoz sfi`):** `mukoz sfi check <file>` and `mukoz sfi export` enforce/export the closed-control-flow leaf allowlist (`x18`/`x30` unmodifiable, no memory isolation, ADR-28; [07 §7.2](07-interface.md)).
+- **Greedy deletion superoptimization (`mukoz optimize`):** Shrinks an already-accepted offset-0 AArch64 raw routine while keeping `ACCEPT_WITHIN_SCOPE`, writing `--out` only after a clean check against `--store` ([07 §7.2](07-interface.md)).
+- **Apple AMX, macOS `native-routine`, & `probe-silicon`:** `apple-arm64` targets opt into AMX (`set`/`clr`/`ld*`/`st*`/`mac16`) in `mukoz-emu-icicle` and can cross-check against Seatbelt-isolated native execution on Apple Silicon; `mukoz probe-silicon` records hardware probe results under `host/silicon-probe.json` ([05 §5.5](05-execution.md), [08 §8.4](08-security.md)).
+- **In-process Rust API (`mukoz::api::check`):** Reuses the persistent emulator worker inside a single process without changing the separate-process isolation model ([07 §7.7](07-interface.md#77-library)).
+- **Detached owner attestation:** `scope` includes `contract_digest`, `binding_digest`, `suite_digest`, and `evaluator` so owners can sign exact `--gate` `check` stdout bytes with `ssh-keygen -Y sign -n mukoz-attestation` outside the agent's key reach ([08 §8.8](08-security.md#88-signing-a-check-output-attestation)).
