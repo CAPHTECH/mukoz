@@ -1,0 +1,32 @@
+Mukoz Enterprise SLEIGH Processor Specification Pack
+Copyright (c) 2026 CAPH TECH Inc. All rights reserved.
+Required Notice: Copyright (c) 2026 CAPH TECH Inc. (https://github.com/CAPHTECH/mukoz)
+
+Licensed under LICENSE-ENTERPRISE.md at the root of the Mukoz repository
+(PolyForm-Noncommercial-1.0.0 OR PolyForm-Free-Trial-1.0.0 OR
+CAPH TECH Small-Business / Commercial Enterprise License).
+
+-------------------------------------------------------------------------------
+Apache License 2.0 Attribution & Modification Notice (Section 4(b))
+-------------------------------------------------------------------------------
+
+The `.sinc` files under `sleigh/AARCH64/data/languages/` in this directory are
+derivative works modified by CAPH TECH Inc. (2026) from the Ghidra AArch64
+processor specifications (https://github.com/NationalSecurityAgency/ghidra, via
+https://github.com/icicle-emu/ghidra commit 50230050fa58), which are licensed
+under the Apache License, Version 2.0.
+
+See `../../sleigh/LICENSE` for the full text of the Apache License, Version 2.0,
+and `../../sleigh/NOTICE` for the upstream Ghidra NOTICE file.
+
+Summary of modifications by CAPH TECH Inc. (2026):
+- `AARCH64base.sinc`: Replaced unimplemented `crc32*` pcodeop stubs with pure
+  SLEIGH bit-level semantics (`CRC32B/H/W/X` and `CRC32CB/CH/CW/CX`), in
+  addition to fixing 32-bit target `LDRSB`/`LDURSB`/`LDRSH` upper-32-bit
+  zero-extension semantics.
+- `AARCH64neon.sinc`: Replaced unimplemented `NEON_*` pcodeop stubs with pure
+  SLEIGH semantics for ARMv8.0-A / ARMv8.2-A DotProd / Crypto / FP16/FP32 SIMD
+  instructions (`SDOT` vector & indexed element, `ADDV`, `UMAXV`, `UADDLV`,
+  `CMEQ`/`CMGT`/`CMGE`/`CMHI`/`CMHS`/`CMTST`, `CNT`, `BSL`/`BIT`/`BIF`,
+  `TBL`/`EXT`, `EOR3`, `PMULL`/`PMULL2`, `UQSUB`, `SRI`, exact single-rounding
+  `FMADD`/`FMSUB` (binary32), and vector `SCVTF`).

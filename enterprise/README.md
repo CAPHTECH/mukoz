@@ -1,0 +1,22 @@
+# Mukoz Enterprise Module (`enterprise/`)
+
+This directory contains the **Mukoz Enterprise** modules compiled only when `--features enterprise`
+is enabled on the `mukoz` crate:
+
+- `expr_ext.rs` — Sequential `fold` accumulator expressions and IEEE-754 floating-point contract
+  builtins (`f16_to_f32`, `i32_to_f32`, `f32_add`, `f32_mul`, `f32_close`) with deterministic
+  AArch64 `FPProcessNaNs` semantics.
+- `coverage.rs` — Instruction-exact `(address, size)` byte coverage aggregation, unexecuted byte
+  range localization, and `UNEXERCISED_CODE_PATH` security/dead-path audit warnings.
+
+*(Companion SLEIGH processor extensions for AArch64 SIMD, DotProd, Crypto, and FP live under
+`../emu-icicle/enterprise/` and are enabled when `mukoz-emu-icicle` is built with
+`--features enterprise`.)*
+
+## Licensing
+
+- Files in this directory (`enterprise/`) and `emu-icicle/enterprise/` are governed by
+  [../LICENSE-ENTERPRISE.md](../LICENSE-ENTERPRISE.md) (`PolyForm-Noncommercial-1.0.0` OR
+  `PolyForm-Free-Trial-1.0.0` OR CAPH TECH Small-Business / Commercial Enterprise License).
+- Default builds (`cargo build --release` without `--features enterprise`) do **not** compile or
+  include this directory and remain 100% licensed under `MIT OR Apache-2.0`.
