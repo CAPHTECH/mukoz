@@ -1,0 +1,14 @@
+# ② NOP-free code: every word must be admitted by the instruction-subset profile (crate::sfi), which
+# forbids NOP/HINT words; a violation is the load-time error SFI_VIOLATION.
+schema = "mukoz.suite/1"
+id = "arith.add64.aarch64.nopad"
+contract = "../add64/contract.toml"
+binding = "../add64/binding.aarch64.toml"
+
+[artifact]
+path = "../../fixtures/aarch64/add64.bin"
+sfi_profile = "aarch64-leaf-nopad-v1"
+
+[generate]
+seed = "20261004"
+random_cases = 256

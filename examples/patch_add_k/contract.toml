@@ -1,0 +1,25 @@
+schema = "mukoz.contract/1"
+id = "arith.add_k"
+boundary = "routine"
+
+[inputs]
+a = "bv64"
+# The constant the routine is specialized to: bound to instruction fields by the binding's [[patch]].
+k = "bv64"
+
+[results]
+value = "bv64"
+
+[[requires]]
+id = "k_fits_two_imm12"
+expr = "ule(input.k, bv64(0xffffff))"
+
+[[ensures]]
+id = "sum"
+expr = "result.value == input.a + input.k"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

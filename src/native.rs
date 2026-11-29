@@ -240,11 +240,11 @@ pub fn run(image: &Image, binding: &Binding, case: &Case, vary_placement: bool, 
     if !image.monitors.is_empty() {
         return NativeRun { obs: blank(Stop::SetupError { error: "REQUIRED_CAPABILITY_UNAVAILABLE: boundary monitors need instruction hooks (emulated only)".into() }), applied_isolation: vec![] };
     }
-    let rs = match routine_setup(binding, case, vary_placement) {
+    let (rs, image) = match routine_setup(binding, case, vary_placement).and_then(|rs| Ok((rs, crate::patch::image_for(image, binding, case)?))) {
         Ok(r) => r,
         Err(e) => return NativeRun { obs: blank(Stop::SetupError { error: e }), applied_isolation: vec![] },
     };
-    run_x86(image, binding, case, rs, wall_ms, blank)
+    run_x86(&image, binding, case, rs, wall_ms, blank)
 }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
