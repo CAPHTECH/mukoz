@@ -251,14 +251,22 @@ fn the_regression_limit_never_drops_cases_or_verdicts_silently() {
     let files: Vec<_> = files.into_iter().filter(|p| p.extension().is_some_and(|e| e == "json")).collect();
     let dir = files[0].parent().unwrap().to_path_buf();
     let have = std::fs::read_dir(&dir).unwrap().count();
+    // Fillers hold a case every fixture below passes (a = b = 0), so the counterexamples of the
+    // next check are new cases. A copy of a stored case could fail again and take every
+    // counterexample slot itself, and which stored case read_dir lists first is unspecified.
+    let mut filler: Value = serde_json::from_slice(&std::fs::read(&files[0]).unwrap()).unwrap();
+    for v in filler["values"].as_object_mut().unwrap().values_mut() {
+        *v = Value::from("0x0000000000000000");
+    }
+    let filler = serde_json::to_vec_pretty(&filler).unwrap();
     for i in have..1024 {
-        std::fs::copy(&files[0], dir.join(format!("filler{i:04}.json"))).unwrap();
+        std::fs::write(dir.join(format!("filler{i:04}.json")), &filler).unwrap();
     }
     let v = check(&suite, &store, &["--artifact", &fx("add64_mut_32bit")]);
     let a = assessment(&v);
     assert_eq!(a["admission"], "REJECT", "{a:#}");
     assert!(a["limitations"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().starts_with("regression_limit_reached_")), "{a:#}");
-    std::fs::copy(&files[0], dir.join("filler_over.json")).unwrap();
+    std::fs::write(dir.join("filler_over.json"), &filler).unwrap();
     assert_eq!(error_code(&check(&suite, &store, &["--artifact", &fx("add64")])), "REGRESSION_LIMIT_EXCEEDED");
     // Excluding the regression set is allowed, and reported.
     let text = std::fs::read_to_string(&suite).unwrap();
