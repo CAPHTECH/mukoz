@@ -8,17 +8,84 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-pub const CODE_BASE: u64 = 0x0010_0000;
-/// Module `i` of a link file is mapped at CODE_BASE + i * MODULE_STRIDE.
+/// Module `i` of a link file is mapped at `code_base + i * MODULE_STRIDE`.
 pub const MODULE_STRIDE: u64 = 0x0010_0000;
 pub const MAX_MODULES: usize = 16;
 /// Import table: 8-byte absolute addresses, read-only, one page.
-pub const IMPORT_TABLE: u64 = 0x000f_0000;
 pub const IMPORT_SLOTS: u64 = 512;
-/// Writable zero-filled data area of a raw process.
-pub const DATA_BASE: u64 = 0x1000_0000;
-/// Lowest address of the area reserved for regions, stack and sentinel.
-const RESERVED_LO: u64 = 0x0dea_0000;
+
+/// Where every executor places a guest of one ISA (docs/13-design-review.md B1, D1). Emulated and
+/// native runs use the same addresses, so their results can be compared (docs/06 6.8).
+pub struct Layout {
+    pub page: u64,
+    /// The raw image (module 0 of a link file).
+    pub code_base: u64,
+    pub import_table: u64,
+    /// Writable zero-filled data area of a raw process.
+    pub data_base: u64,
+    /// [reserved_lo, reserved_hi) holds the regions, the stack, the sentinel and Mukoz's own pages.
+    pub reserved_lo: u64,
+    pub reserved_hi: u64,
+    pub sentinel: u64,
+    pub region_base: u64,
+    pub region_stride: u64,
+    pub stack_top: u64,
+}
+
+const X86_64_LAYOUT: Layout = Layout {
+    page: 0x1000,
+    code_base: 0x0010_0000,
+    import_table: 0x000f_0000,
+    data_base: 0x1000_0000,
+    reserved_lo: 0x0dea_0000,
+    reserved_hi: 0x1_0000_0000,
+    sentinel: 0x0dea_d000,
+    region_base: 0x2000_0000,
+    region_stride: 0x0100_0000,
+    stack_top: 0x7fff_0000,
+};
+
+/// macOS arm64 reserves everything below 4 GiB (__PAGEZERO), `mach_vm_allocate` places fixed
+/// mappings only from 0x80_0000_0000 up, and its pages are 16 KiB. Every aarch64 target uses this
+/// layout, emulated included (ELF and Mach-O processes keep their own segment addresses). The
+/// sentinel page is within ±128 MiB of every linked module, so the native launch code reaches the
+/// entry with a direct `b` (no register is free to hold it). The import table stays at 0xf0000:
+/// linked modules reach it with `movz x16, #0xf, lsl #16` (docs/12 §12.3), so a linked image that
+/// imports cannot be mapped natively on macOS (setup error, nothing runs).
+const A64: u64 = 0x80_0000_0000;
+const AARCH64_LAYOUT: Layout = Layout {
+    page: 0x4000,
+    code_base: A64 + 0x0010_0000,
+    import_table: 0x000f_0000,
+    data_base: A64 + 0x1000_0000,
+    reserved_lo: A64 + 0x0400_0000,
+    reserved_hi: A64 + 0x1_0000_0000,
+    sentinel: A64 + 0x0400_0000,
+    region_base: A64 + 0x2000_0000,
+    region_stride: 0x0100_0000,
+    stack_top: A64 + 0x7fff_0000,
+};
+
+pub fn layout(isa: Isa) -> &'static Layout {
+    match isa {
+        Isa::X86_64 => &X86_64_LAYOUT,
+        Isa::Aarch64 => &AARCH64_LAYOUT,
+    }
+}
+
+impl Layout {
+    pub fn page_up(&self, n: u64) -> u64 {
+        n.div_ceil(self.page) * self.page
+    }
+    /// The stack mapping (lowest address, size) for a binding's `stack_bytes`.
+    pub fn stack(&self, stack_bytes: u64) -> (u64, u64) {
+        let size = self.page_up(stack_bytes.max(self.page));
+        (self.stack_top - size, size)
+    }
+    fn overlaps_import_table(&self, lo: u64, hi: u64) -> bool {
+        lo < self.import_table + 0x1000 && hi > self.import_table
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Segment {
@@ -111,7 +178,8 @@ impl Image {
         })
     }
 
-    pub fn raw(code: &[u8], entry_offset: u64, code_regions: &[(u64, u64)]) -> Result<Image> {
+    pub fn raw(code: &[u8], entry_offset: u64, code_regions: &[(u64, u64)], isa: Isa) -> Result<Image> {
+        let base = layout(isa).code_base;
         let len = code.len() as u64;
         if len == 0 {
             bail!("SETUP: artifact is empty");
@@ -125,15 +193,15 @@ impl Image {
             }
         }
         let code_ranges = if code_regions.is_empty() {
-            vec![(CODE_BASE, CODE_BASE + len)]
+            vec![(base, base + len)]
         } else {
-            code_regions.iter().map(|(o, n)| (CODE_BASE + o, CODE_BASE + o + n)).collect()
+            code_regions.iter().map(|(o, n)| (base + o, base + o + n)).collect()
         };
         Ok(Image {
-            segments: vec![Segment { addr: CODE_BASE, data: code.to_vec(), mem_size: len, read: true, write: false, exec: true, label: "code (read-only)".into() }],
-            entry: CODE_BASE + entry_offset,
+            segments: vec![Segment { addr: base, data: code.to_vec(), mem_size: len, read: true, write: false, exec: true, label: "code (read-only)".into() }],
+            entry: base + entry_offset,
             code_ranges,
-            modules: vec![Module { name: String::new(), base: CODE_BASE, size: len }],
+            modules: vec![Module { name: String::new(), base, size: len }],
             monitors: Vec::new(),
             parts: Vec::new(),
             main_call: false,
@@ -146,6 +214,7 @@ impl Image {
         let u32_at = |o: usize| -> Result<u64> { Ok(u32::from_le_bytes(bytes.get(o..o + 4).ok_or_else(|| anyhow!("FORMAT_MISMATCH: ELF truncated"))?.try_into()?) as u64) };
         let u64_at = |o: usize| -> Result<u64> { Ok(u64::from_le_bytes(bytes.get(o..o + 8).ok_or_else(|| anyhow!("FORMAT_MISMATCH: ELF truncated"))?.try_into()?)) };
         elf_header_check(bytes, isa)?;
+        let l = layout(isa);
         let entry = u64_at(24)?;
         let phoff = u64_at(32)? as usize;
         let phentsize = u16_at(54)? as usize;
@@ -191,8 +260,8 @@ impl Image {
                 bail!("FORMAT_MISMATCH: ELF segment {i} has p_filesz > p_memsz");
             }
             let end = vaddr.checked_add(memsz).ok_or_else(|| anyhow!("FORMAT_MISMATCH: ELF segment {i} wraps the address space"))?;
-            if vaddr < 0x1_0000 || end > RESERVED_LO.min(stack_lo) || (vaddr < IMPORT_TABLE + 0x1000 && end > IMPORT_TABLE) {
-                bail!("UNSUPPORTED_FEATURE: ELF segment {i} at [0x{vaddr:x}, 0x{end:x}) overlaps memory Mukoz reserves (below 0x10000, the import table, or 0x{RESERVED_LO:x} and up)");
+            if vaddr < 0x1_0000 || end > l.reserved_lo.min(stack_lo) || l.overlaps_import_table(vaddr, end) {
+                bail!("UNSUPPORTED_FEATURE: ELF segment {i} at [0x{vaddr:x}, 0x{end:x}) overlaps memory Mukoz reserves (below 0x10000, the import table, or 0x{:x} and up)", l.reserved_lo);
             }
             if memsz > 64 << 20 {
                 bail!("UNSUPPORTED_FEATURE: ELF segment {i} is larger than 64 MiB");
@@ -268,6 +337,7 @@ impl Image {
             _ => bail!("FORMAT_MISMATCH: not a Mach-O file"),
         }
         let cpu = u32_at(4)?;
+        let l = layout(isa);
         let want = match isa {
             Isa::X86_64 => 0x0100_0007,
             Isa::Aarch64 => 0x0100_000c,
@@ -322,8 +392,8 @@ impl Image {
                         bail!("FORMAT_MISMATCH: Mach-O segment {name} has filesize > vmsize");
                     }
                     let end = vmaddr.checked_add(vmsize).ok_or_else(|| anyhow!("FORMAT_MISMATCH: Mach-O segment {name} wraps the address space"))?;
-                    let below_stack = end <= RESERVED_LO && vmaddr >= 0x1_0000 && !(vmaddr < IMPORT_TABLE + 0x1000 && end > IMPORT_TABLE);
-                    let above_stack = vmaddr >= 0x1_0000_0000 && end <= 0x7fff_0000_0000;
+                    let below_stack = end <= l.reserved_lo && vmaddr >= 0x1_0000 && !l.overlaps_import_table(vmaddr, end);
+                    let above_stack = vmaddr >= l.reserved_hi && end <= 0x7fff_0000_0000;
                     if !(below_stack || above_stack) {
                         bail!("UNSUPPORTED_FEATURE: Mach-O segment {name} at [0x{vmaddr:x}, 0x{end:x}) overlaps memory Mukoz reserves");
                     }
@@ -480,8 +550,8 @@ impl Image {
             needs.dedup();
             bail!("UNRESOLVED_DEPENDENCY: `{symbol}` refers to {} through relocations; Mukoz does not link objects", needs.join(", "));
         }
-        let mut img = Image::raw(&code, 0, &[])?;
-        img.modules = vec![Module { name: symbol.to_string(), base: CODE_BASE, size: len as u64 }];
+        let mut img = Image::raw(&code, 0, &[], isa)?;
+        img.modules = vec![Module { name: symbol.to_string(), base: layout(isa).code_base, size: len as u64 }];
         Ok(img)
     }
 }
@@ -553,7 +623,7 @@ pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_r
         if code.is_empty() || code.len() as u64 > MODULE_STRIDE {
             bail!("LINK_ERROR: module `{}` is {} bytes (1..={} allowed)", m.name, code.len(), MODULE_STRIDE);
         }
-        let base = CODE_BASE + i as u64 * MODULE_STRIDE;
+        let base = layout(isa).code_base + i as u64 * MODULE_STRIDE;
         for (sym, off) in &m.exports {
             if !valid_name(sym) {
                 bail!("LINK_ERROR: export `{sym}` of `{}` is not a valid name", m.name);
@@ -581,7 +651,7 @@ pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_r
         max_slot = max_slot.max(k + 1);
     }
     if !f.imports.is_empty() {
-        segments.push(Segment { addr: IMPORT_TABLE, mem_size: IMPORT_SLOTS * 8, data: table, read: true, write: false, exec: false, label: "import table (read-only)".into() });
+        segments.push(Segment { addr: layout(isa).import_table, mem_size: IMPORT_SLOTS * 8, data: table, read: true, write: false, exec: false, label: "import table (read-only)".into() });
     }
     let entry = *symbols.get(entry_symbol).ok_or_else(|| anyhow!("LINK_ERROR: entry symbol `{entry_symbol}` is not exported (module `{entry_mod}`, symbol `{entry_sym}`)"))?;
     let mut monitors = Vec::new();

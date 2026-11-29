@@ -8,7 +8,7 @@
 //! breakpoints with the effect model and the boundary monitors; mukoz does not link the engine.
 
 use crate::expr::{self, EvalCtx, Ty, ValEnv, Value};
-use crate::image::{DATA_BASE, Image, Monitor};
+use crate::image::{Image, Monitor, layout};
 use crate::plan::{Case, SplitMix64};
 use crate::spec::{Access, Binding, Contract, Isa};
 use serde_json::{Value as J, json};
@@ -17,19 +17,9 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::Mutex;
 
-
-pub const STACK_TOP: u64 = 0x7fff_0000;
-pub const REGION_BASE: u64 = 0x2000_0000;
-pub const REGION_STRIDE: u64 = 0x0100_0000;
-pub const SENTINEL: u64 = 0x0dea_d000;
-const PAGE: u64 = 0x1000;
 const SYSCALL_LOG: usize = 16;
 const DEFAULT_STREAM_CAP: usize = 1 << 16;
 const MAX_FDS: usize = 16;
-
-fn page_up(n: u64) -> u64 {
-    n.div_ceil(PAGE) * PAGE
-}
 
 // ---------------------------------------------------------------- ISA tables
 
@@ -608,12 +598,31 @@ pub struct RegionSetup {
 pub struct RoutineSetup {
     pub regions: Vec<RegionSetup>,
     pub regs_in: BTreeMap<String, u64>,
+    /// Stack pointer at entry: x86_64 just after a call ([rsp] = return address, rsp ≡ 8 mod 16);
+    /// aarch64 16-aligned, with x29 at a zeroed caller frame record (the return address is x30).
+    pub entry_sp: u64,
+}
+
+pub fn entry_sp(isa: Isa) -> u64 {
+    match isa {
+        Isa::X86_64 => layout(isa).stack_top - 64 - 8,
+        Isa::Aarch64 => layout(isa).stack_top - 64,
+    }
+}
+
+/// The stack pointer a correct return leaves at the sentinel.
+pub fn return_sp(isa: Isa, entry_sp: u64) -> u64 {
+    match isa {
+        Isa::X86_64 => entry_sp + 8,
+        Isa::Aarch64 => entry_sp,
+    }
 }
 
 /// Region placement and initial registers of a routine case, derived only from the binding and
 /// the case (values and filler seed).
 pub fn routine_setup(binding: &Binding, case: &Case, vary_placement: bool) -> Result<RoutineSetup, String> {
     let info = isa_info(binding.target.isa);
+    let l = layout(binding.target.isa);
     let empty = BTreeMap::new();
     let mut filler = SplitMix64::new(case.filler_seed);
     let mut placement = SplitMix64::new(case.filler_seed ^ 0x9e37_79b9_7f4a_7c15);
@@ -636,13 +645,13 @@ pub fn routine_setup(binding: &Binding, case: &Case, vary_placement: bool) -> Re
         if init.len() as u64 != size {
             return Err(format!("BINDING_MISMATCH: region {} init has {} bytes but size is {size}", r.name, init.len()));
         }
-        let map_base = REGION_BASE + i as u64 * REGION_STRIDE;
-        let map_size = page_up(size.max(1) + 16) + PAGE;
+        let map_base = l.region_base + i as u64 * l.region_stride;
+        let map_size = l.page_up(size.max(1) + 16) + l.page;
         let addr = if vary_placement {
             let pad = placement.next() % 16;
-            map_base + map_size - PAGE - size - pad
+            map_base + map_size - l.page - size - pad
         } else {
-            map_base + map_size - PAGE - size.div_ceil(16) * 16
+            map_base + map_size - l.page - size.div_ceil(16) * 16
         };
         addrs.insert(r.name.clone(), addr);
         regions.push(RegionSetup { name: r.name.clone(), map_base, map_size, addr, size, access: r.access, init });
@@ -664,7 +673,11 @@ pub fn routine_setup(binding: &Binding, case: &Case, vary_placement: bool) -> Re
         };
         regs_in.insert(reg.clone(), v);
     }
-    Ok(RoutineSetup { regions, regs_in })
+    let entry_sp = entry_sp(binding.target.isa);
+    if binding.target.isa == Isa::Aarch64 {
+        regs_in.insert("x29".into(), entry_sp + 16);
+    }
+    Ok(RoutineSetup { regions, regs_in, entry_sp })
 }
 
 pub struct Executor<'a> {
@@ -733,6 +746,7 @@ impl Executor<'_> {
         let isa = self.binding.target.isa;
         let process = self.binding.target.is_process();
         let info = isa_info(isa);
+        let l = layout(isa);
         let apple = self.binding.target.abi == "apple-arm64";
         let darwin = self.binding.target.os == "darwin";
         let image = &*crate::patch::image_for(self.image, self.binding, case)?;
@@ -747,28 +761,28 @@ impl Executor<'_> {
         let mut segments = image.segments.clone();
         if let (true, Some(p)) = (process && self.binding.target.format == crate::spec::Format::Raw, &self.binding.process) {
             if p.data_bytes > 0 {
-                segments.push(crate::image::Segment { addr: DATA_BASE, data: Vec::new(), mem_size: p.data_bytes, read: true, write: true, exec: false, label: "data area".into() });
+                segments.push(crate::image::Segment { addr: l.data_base, data: Vec::new(), mem_size: p.data_bytes, read: true, write: true, exec: false, label: "data area".into() });
             }
         }
         let mut pages: std::collections::BTreeSet<u64> = std::collections::BTreeSet::new();
         for s in &segments {
-            let lo = s.addr / PAGE * PAGE;
-            let hi = page_up(s.addr + s.mem_size.max(1));
+            let lo = s.addr / l.page * l.page;
+            let hi = l.page_up(s.addr + s.mem_size.max(1));
             let mut a = lo;
             while a < hi {
                 pages.insert(a);
-                a += PAGE;
+                a += l.page;
             }
         }
         let mut run_start: Option<(u64, u64)> = None;
         for p in pages.iter().copied().chain(std::iter::once(u64::MAX)) {
             match run_start {
-                Some((lo, hi)) if hi == p => run_start = Some((lo, hi + PAGE)),
+                Some((lo, hi)) if hi == p => run_start = Some((lo, hi + l.page)),
                 Some((lo, hi)) => {
                     map.push(json!({ "addr": lo, "size": hi - lo, "perm": "rwx" }));
-                    run_start = if p == u64::MAX { None } else { Some((p, p + PAGE)) };
+                    run_start = if p == u64::MAX { None } else { Some((p, p + l.page)) };
                 }
-                None if p != u64::MAX => run_start = Some((p, p + PAGE)),
+                None if p != u64::MAX => run_start = Some((p, p + l.page)),
                 None => {}
             }
         }
@@ -779,8 +793,7 @@ impl Executor<'_> {
         }
 
         // Stack.
-        let stack_size = page_up(self.binding.stack_bytes.max(PAGE));
-        let stack_lo = STACK_TOP - stack_size;
+        let (stack_lo, stack_size) = l.stack(self.binding.stack_bytes);
         map.push(json!({ "addr": stack_lo, "size": stack_size, "perm": "rw" }));
 
         let empty = BTreeMap::new();
@@ -800,21 +813,18 @@ impl Executor<'_> {
                 placed.push(PlacedRegion { name: r.name.clone(), addr: r.addr, size: r.size, access: r.access });
             }
             regs_in = rs.regs_in;
+            entry_sp = rs.entry_sp;
             match isa {
                 Isa::X86_64 => {
-                    // Call just happened: [rsp] = return address, rsp ≡ 8 (mod 16).
-                    entry_sp = STACK_TOP - 64 - 8;
-                    write(&mut writes, entry_sp, &SENTINEL.to_le_bytes());
+                    write(&mut writes, entry_sp, &l.sentinel.to_le_bytes());
                     set_regs.push(("rsp".into(), entry_sp));
                     set_regs.push(("rflags".into(), 0x2));
                 }
                 Isa::Aarch64 => {
-                    entry_sp = STACK_TOP - 64;
                     // A valid (zeroed) caller frame record for x29.
-                    regs_in.insert("x29".into(), entry_sp + 16);
                     write(&mut writes, entry_sp + 16, &[0u8; 16]);
                     set_regs.push(("sp".into(), entry_sp));
-                    set_regs.push(("x30".into(), SENTINEL));
+                    set_regs.push(("x30".into(), l.sentinel));
                 }
             }
         } else {
@@ -857,7 +867,7 @@ impl Executor<'_> {
                 files.insert(f.path.clone(), VFile { name: f.name.clone(), exists, data: if exists { data } else { Vec::new() }, cap });
             }
             // Strings at the top of the stack, then the pointer block 16-byte aligned.
-            let mut top = STACK_TOP - 16;
+            let mut top = l.stack_top - 16;
             let mut ptrs = Vec::new();
             for a in &argv {
                 top -= a.len() as u64 + 1;
@@ -894,9 +904,9 @@ impl Executor<'_> {
                 match isa {
                     Isa::X86_64 => {
                         sp -= 8;
-                        write(&mut writes, sp, &SENTINEL.to_le_bytes());
+                        write(&mut writes, sp, &l.sentinel.to_le_bytes());
                     }
-                    Isa::Aarch64 => set_regs.push(("x30".into(), SENTINEL)),
+                    Isa::Aarch64 => set_regs.push(("x30".into(), l.sentinel)),
                 }
             }
             entry_sp = sp;
@@ -928,14 +938,7 @@ impl Executor<'_> {
         }
 
         // Allowed data accesses: (lo, hi, read, write, label).
-        let stack_hi = if process {
-            STACK_TOP
-        } else {
-            match isa {
-                Isa::X86_64 => entry_sp + 8,
-                Isa::Aarch64 => entry_sp,
-            }
-        };
+        let stack_hi = if process { l.stack_top } else { return_sp(isa, entry_sp) };
         let mut allowed: Vec<(u64, u64, bool, bool, String)> = Vec::new();
         for s in &segments {
             allowed.push((s.addr, s.addr + s.mem_size, s.read, s.write, s.label.clone()));
@@ -967,7 +970,7 @@ impl Executor<'_> {
             "write": writes,
             "regs": set_regs.iter().map(|(n, v)| json!([n, v])).collect::<Vec<_>>(),
             "entry": image.entry,
-            "until": SENTINEL,
+            "until": l.sentinel,
             "insn_limit": self.insn_limit,
             "timeout_ms": self.timeout_ms,
             "allowed": allowed.iter().map(|(lo, hi, rd, wr, _)| json!([lo, hi, *rd as u8, *wr as u8])).collect::<Vec<_>>(),
@@ -1092,7 +1095,7 @@ impl Executor<'_> {
             s
         } else {
             match end["error"].as_str() {
-                None if pc == SENTINEL && process && image.main_call => {
+                None if pc == l.sentinel && process && image.main_call => {
                     let v = r.reg(match isa {
                         Isa::X86_64 => "rax",
                         Isa::Aarch64 => "x0",
@@ -1103,11 +1106,8 @@ impl Executor<'_> {
                     }
                     Stop::Exited { status: v }
                 }
-                None if pc == SENTINEL && !process => {
-                    let expected = match isa {
-                        Isa::X86_64 => entry_sp + 8,
-                        Isa::Aarch64 => entry_sp,
-                    };
+                None if pc == l.sentinel && !process => {
+                    let expected = return_sp(isa, entry_sp);
                     if sp == expected {
                         Stop::Returned
                     } else {

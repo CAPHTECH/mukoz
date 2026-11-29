@@ -10,7 +10,7 @@
 use crate::emu::{Observation, ProcOut, Stop};
 use crate::expr::{self, EvalCtx, Value};
 use crate::host::{self, Exit, Sandbox};
-use crate::image::{Image, Segment, DATA_BASE};
+use crate::image::{Image, Segment, layout};
 use crate::plan::Case;
 use crate::spec::{Binding, Contract, Format, Isa};
 use std::collections::BTreeMap;
@@ -98,7 +98,7 @@ pub fn executable(binding: &Binding, image: &Image, artifact: &[u8]) -> Vec<u8> 
     let mut segs = image.segments.clone();
     if let Some(p) = &binding.process {
         if p.data_bytes > 0 {
-            segs.push(Segment { addr: DATA_BASE, data: Vec::new(), mem_size: p.data_bytes, read: true, write: true, exec: false, label: "data area".into() });
+            segs.push(Segment { addr: layout(binding.target.isa).data_base, data: Vec::new(), mem_size: p.data_bytes, read: true, write: true, exec: false, label: "data area".into() });
         }
     }
     wrap_elf(binding.target.isa, image.entry, &segs)
