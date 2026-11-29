@@ -5,6 +5,7 @@
 //!
 //! What it observes: stdout/stderr bytes, the exit status or signal, and the declared files after
 //! exit. What it does not observe: registers, memory accesses, system calls (docs/06 6.3).
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))] // runs on Linux only
 
 use crate::emu::{Observation, ProcOut, Stop};
 use crate::expr::{self, EvalCtx, Value};

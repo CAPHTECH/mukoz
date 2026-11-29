@@ -6,6 +6,7 @@
 //! crashes (signals) with the faulting address, and any system call (the seccomp filter kills
 //! the process). What it cannot observe: individual memory accesses (only page-granular guards)
 //! and the instruction trace.
+#![cfg_attr(not(all(target_os = "linux", target_arch = "x86_64")), allow(dead_code, unused_imports))] // runs on x86_64 Linux only
 
 use crate::emu::{Observation, Stop, isa_info, routine_setup, STACK_TOP, SENTINEL};
 use crate::spec::Access;

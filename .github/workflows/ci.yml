@@ -33,6 +33,21 @@ jobs:
           path: target/tier1-report.json
           if-no-files-found: ignore
 
+  enterprise:
+    name: Tests with Mukoz Enterprise (--features enterprise)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Allow unprivileged user namespaces
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - uses: Swatinem/rust-cache@v2
+      # Both packages need the feature: mukoz compiles enterprise/, mukoz-emu-icicle embeds
+      # emu-icicle/enterprise/sleigh/.
+      - name: Build
+        run: cargo build --release --locked -p mukoz -p mukoz-emu-icicle --features enterprise
+      - name: Test
+        run: cargo test --release --locked -p mukoz -p mukoz-emu-icicle --features enterprise
+
   unicorn:
     name: Tests with the optional Unicorn emulator
     runs-on: ubuntu-24.04

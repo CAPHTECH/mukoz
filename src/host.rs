@@ -1,5 +1,6 @@
 //! Host probe and isolation (docs/02 2.5, docs/08 8.3–8.4). Linux only; other hosts report
 //! every capability as unconfirmed. A capability counts only after it was tried here and worked.
+#![cfg_attr(not(target_os = "linux"), allow(dead_code, unused_imports))] // the isolation code runs on Linux only
 
 use serde_json::{Value, json};
 use std::ffi::CString;
