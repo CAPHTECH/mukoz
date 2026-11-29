@@ -466,7 +466,15 @@ slot = { offset = 0x40, len = 16 }   # ⑦: the only bytes (file offsets) allowe
 - `sfi_profile`: `aarch64-leaf-v1` or `aarch64-leaf-nopad-v1` (ADR-28; chapter 07 §7.2). An AArch64 raw routine only.
 - `base` and `slot`: the artifact must have the same length as `base`, and every byte outside `[offset, offset + len)` must equal `base`. Execution still starts at the Binding's entry, so the contract covers the whole routine with the new slot (ADR-33). `base` and `slot` are given together.
 
-<!-- TODO(lead): the error codes WS2 used for max_bytes, the slot diff and sfi_profile (sfi: SFI_VIOLATION), and whether sfi_profile applies to code_regions only -->
+All three are load-time checks: a failure prints no assessment (`ok` is false) and names the first violation.
+
+| Check | Error code |
+|---|---|
+| larger than `max_bytes` | `ARTIFACT_TOO_LARGE` |
+| a word the profile does not admit (the whole file is checked, including bytes outside `code_regions`) | `SFI_VIOLATION` |
+| length differs from `base`, or a byte outside the slot differs | `SLOT_MISMATCH` |
+| `slot` exceeds `base`, or only one of `base` / `slot` given | `USAGE` |
+| any of these keys with a link file, `sfi_profile` on a target other than AArch64 raw, or `sfi_profile` with `[[patch]]` | `UNSUPPORTED_FEATURE` |
 
 ```toml
 # binding.toml: the template's words are patched per case from contract inputs
@@ -481,7 +489,7 @@ value = "input.k"                    # expression over the contract's inputs, li
 
 | `encoding` | Field written | Value range |
 |---|---|---|
-| `aarch64_add_imm12` | imm12 of an `ADD (immediate)` word | 0 to 4095 <!-- TODO(lead): whether the shifted form (sh = 1) is used --> |
+| `aarch64_add_imm12` | imm12 of an `ADD (immediate)` word | 0 to 4095; when the template word has `sh = 1`, a multiple of 4096 up to `0xfff000` |
 | `aarch64_movz_movk64` | the four hw fields of a `MOVZ` + 3 × `MOVK` sequence (16 bytes) on one register | any 64-bit value |
 | `aarch64_b_imm26` | imm26 of a `B` word; the value is the byte offset from the word | −2^27 ≤ offset < 2^27, a multiple of 4 |
 | `u32_le` / `u64_le` | 4 / 8 bytes of data, little-endian | width of the field |
@@ -491,4 +499,6 @@ value = "input.k"                    # expression over the contract's inputs, li
 - Fail-closed: at load time, each template word must already be of the class its encoding expects (for example an `ADD (immediate)` word), otherwise the Binding is rejected. A value that does not fit the field is a setup error for that case (INCONCLUSIVE, so HOLD); it is never truncated.
 - `native-process` with `[[patch]]` gives `BINDING_MISMATCH`.
 
-<!-- TODO(lead): the exact load-time error code for a wrong template word, and whether value accepts any bv expression or only `input.<name>` -->
+- `value` is any bitvector expression over `input.*` and `before.*`, as in `[arguments]` (no `addr()`), for example `"input.k & bv64(0xfff)"`.
+- Load-time errors (`BINDING_MISMATCH`): an unknown encoding, a value that is not a bitvector, an entry other than `raw_offset` (ELF and Mach-O file offsets are not mapped), an `aarch64_*` encoding on another ISA or at an offset that is not 4-aligned, a site beyond the file, overlapping patches, a template word of the wrong class (`ADD (immediate)`; `B`, not `BL`; `MOVZ Xd` hw 0 then `MOVK Xd` hw 1, 2, 3), and `native-process` among the Executors. A monitored callee whose Binding has `[[patch]]` gives `MONITOR_UNSUPPORTED`.
+- At run time a value that does not fit gives the setup error `PATCH_OUT_OF_RANGE`.

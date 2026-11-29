@@ -138,7 +138,7 @@ A successful verify (exit 0) shows only that this owner's key signed these bytes
 | `api_version`, `command`, `data.assessment.admission` | `mukoz/1`, `check`, `ACCEPT_WITHIN_SCOPE` |
 | `data.assessment.scope.artifact.digest` | the sha256 of the file you will load (`shasum -a 256 <file>`). For a link file it is a digest over the modules; compare each `scope.modules[].digest` with the sha256 of each module file |
 | `scope.target` | the ISA, format, ABI and OS you will run it as |
-| `scope.contract_digest`, `scope.binding_digest`, `scope.suite_digest` | the digests of the contract, binding and suite you rely on. Each is the sha256 of the canonical JSON form of the parsed TOML (keys sorted, no whitespace; comments and layout do not count), not of the file bytes. Mukoz has no command that prints them alone; take them from a `mukoz check` of those files by the same `scope.evaluator` <!-- TODO(lead): decide whether a command that prints these digests without running cases is wanted --> |
+| `scope.contract_digest`, `scope.binding_digest`, `scope.suite_digest` | the digests of the contract, binding and suite you rely on. Each is the sha256 of the canonical JSON form of the parsed TOML (keys sorted, no whitespace; comments and layout do not count), not of the file bytes. Mukoz has no command that prints them alone; take them from a `mukoz check` of those files by the same `scope.evaluator` |
 | `scope.evaluator`, `scope.platform` (executors, host, engine) | the Mukoz version, executors and engine you accept |
 | `data.assessment.limitations`, `scope.quantification`, `scope.cases_completed` | what you need to have been covered |
 
