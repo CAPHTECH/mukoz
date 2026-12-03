@@ -53,6 +53,7 @@ HOLD means "can be called neither pass nor fail". What to fix appears in `reason
 |---|---|---|
 | `INCONCLUSIVE: ... BUDGET_EXHAUSTED` | The instruction-count limit was reached (it may not terminate) | The loop's exit condition. Or the Suite's `instructions_per_case` |
 | `INCONCLUSIVE: ... UNSUPPORTED_DURING_RUN` / `ENGINE_ERROR` / `TIMEOUT` | An instruction the executor cannot handle (including undefined instructions), an executor failure, or a timeout | Review the instruction encoding and selection |
+| `UNSUPPORTED_INSTRUCTION at 0x1d0, word 0x2e363604: stopped 202 cases (first bnd-00051; input.src len 51..1024, …)` | One line per instruction that stopped cases as `UNSUPPORTED_DURING_RUN`, most cases first: its offset, its 32-bit word (AArch64), how many cases stopped there, the first of them and the input ranges of those cases | Replace that instruction. No need to bisect the artifact with further checks |
 | `VACUOUS_SCOPE` | Zero cases satisfy `requires` | The Suite's generators (§11.4) |
 | `NOT_EVALUATED: ... NATIVE_NOT_PERMITTED` | The Policy does not permit the native Executor | The trial zone (`policy.toml`). It does not switch to emulated automatically |
 | `ENGINE_NOT_QUALIFIED` | This host's emulator has not passed engine qualification | See the record from `mukoz platform qualify --isa …` |

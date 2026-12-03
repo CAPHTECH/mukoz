@@ -36,6 +36,7 @@ Mukoz checks executable artifacts (raw machine-code routines, static ELF/Mach-O 
    - ACCEPT_WITHIN_SCOPE -> check scope & limitations
    - REJECT -> inspect detail.why_false first, recent_instructions, mukoz show <id>, mukoz replay <id> --artifact <file>
    - HOLD   -> check reasons (BUDGET_EXHAUSTED, UNSUPPORTED_DURING_RUN, VACUOUS_SCOPE, NATIVE_NOT_PERMITTED, ENGINE_NOT_QUALIFIED, LOW_ADMITTED_CASES)
+     UNSUPPORTED_DURING_RUN comes with `UNSUPPORTED_INSTRUCTION at <offset>, word <word>: ...` lines naming each instruction to replace
 ```
 
 Keep reusing the same `--store` directory so earlier counterexamples (`reg-...`) run first as regression cases.

@@ -1,0 +1,23 @@
+schema = "mukoz.binding/1"
+id = "exp8.utf8_validate@apple-arm64"
+contract = "exp8.utf8_validate"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(buf)"
+x1 = "len(input.buf)"
+
+[results]
+value = "x0"
+
+[regions.buf]
+size = "len(input.buf)"
+init = "input.buf"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

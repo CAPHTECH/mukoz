@@ -223,7 +223,12 @@ pub enum Stop {
     MemoryViolation { pc_offset: String, access: String, address: String, size: usize, detail: String },
     /// Control left the code region.
     LeftCode { from_offset: Option<String>, target: String },
-    InvalidInstruction { pc_offset: String },
+    /// `word`: the AArch64 instruction word at `pc_offset`.
+    InvalidInstruction {
+        pc_offset: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        word: Option<String>,
+    },
     ForbiddenEffect { pc_offset: String, effect: String },
     /// A system call the effect model does not implement (not judged as wrong).
     UnsupportedSyscall { pc_offset: String, number: u64 },
@@ -234,6 +239,13 @@ pub enum Stop {
     Timeout { instructions: u64 },
     EngineError { error: String },
     SetupError { error: String },
+}
+
+/// The stop at an instruction the executor cannot run: its offset and, for AArch64, its word, so
+/// the instruction is named without bisecting the artifact.
+pub fn invalid_instruction(image: &Image, isa: Isa, pc: u64) -> Stop {
+    let word = (isa == Isa::Aarch64).then(|| image.code_bytes(pc, 4)).flatten().map(|b| format!("0x{:08x}", u32::from_le_bytes([b[0], b[1], b[2], b[3]])));
+    Stop::InvalidInstruction { pc_offset: image.locate(pc), word }
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -1054,7 +1066,7 @@ impl Executor<'_> {
                         // A64 EXCP_UDEF (1): the engine raises it both for architecturally undefined
                         // encodings and for instructions it does not implement, so it cannot be
                         // blamed on the subject (docs/01 P5): unsupported, not a forbidden effect.
-                        Some(Stop::InvalidInstruction { pc_offset: loc(pc) })
+                        Some(invalid_instruction(image, isa, pc))
                     } else {
                         Some(Stop::ForbiddenEffect { pc_offset: loc(pc), effect: format!("interrupt/exception {intno} (e.g. svc/int/brk)") })
                     };
@@ -1086,7 +1098,7 @@ impl Executor<'_> {
         let opt_loc = |v: &J| v.as_u64().map(loc);
         let engine_stop = match end["stop"]["kind"].as_str() {
             None | Some("client") => None,
-            Some("undecodable") => Some(Stop::InvalidInstruction { pc_offset: loc(end["stop"]["pc"].as_u64().unwrap_or(0)) }),
+            Some("undecodable") => Some(invalid_instruction(image, isa, end["stop"]["pc"].as_u64().unwrap_or(0))),
             Some("left_code") => Some(Stop::LeftCode { from_offset: opt_loc(&end["stop"]["from"]), target: loc(end["stop"]["target"].as_u64().unwrap_or(0)) }),
             Some("frozen") => Some(Stop::ReservedRegisterUsed { pc_offset: opt_loc(&end["stop"]["pc"]).unwrap_or_default(), register: end["stop"]["name"].as_str().unwrap_or("").into() }),
             Some("access") | Some("fault") => {
@@ -1130,7 +1142,7 @@ impl Executor<'_> {
                 None => Stop::EngineError { error: format!("engine stopped at pc {} without a recorded reason", loc(pc)) },
                 Some("INSN_INVALID") => {
                     let at = if code_ranges_contains(&image.code_ranges, pc) { pc } else { last.unwrap_or(pc) };
-                    Stop::InvalidInstruction { pc_offset: loc(at) }
+                    invalid_instruction(image, isa, at)
                 }
                 Some(e) => Stop::EngineError { error: format!("{e} at pc {}", loc(pc)) },
             }

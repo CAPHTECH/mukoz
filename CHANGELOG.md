@@ -23,6 +23,24 @@ ADR-26 to ADR-33).
 - `check` output: `scope` gains `contract_digest`, `binding_digest`, `suite_digest` and
   `evaluator` (additive). The owner may sign the exact output with `ssh-keygen -Y sign -n
   mukoz-attestation`; Mukoz has no signing command and no loader (docs/08 §8.8).
+- 2026-12-03 (Phase 8 feedback, exp8/results/PHASE8_REPORT.md):
+  - Fix: `UMINV`/`SMINV`/`SMAXV` (every form), `UMAXV` and the 64-bit `CMEQ` forms left the rest of
+    the vector register unchanged in the emulator (the hardware zeroes it). A routine that reads the
+    whole register (`fmov w, s` after `umaxv b`) got wrong results: with the Community SLEIGH tree
+    the correct Phase 8 `find_byte` reference was REJECTed, and `uminv` diverged from the hardware
+    under both editions. Also `CMEQ` (zero) `.4S` compared 16-bit lanes (Community) and
+    `CMEQ Dd, Dn, #0` was an engine error (HOLD); `CMEQ` (zero) handed its helper a constant
+    that icicle read past its end (a debug build of the emulator panicked: ENGINE_ERROR, HOLD).
+    Fixed in both SLEIGH trees.
+  - Enterprise SLEIGH: `SLI` (`.16B`, `.8B`), `CMHI` (register, `.8B`), `RSHRN` (`.8B`),
+    `UMAXP`/`UMINP` (`.16B`), `TBL`/`TBX` with 2–4 table registers (`.16B`). Each idiom is checked
+    byte for byte against an M4 Max (`tests/neon_idioms.rs`, 72 idioms).
+  - `check`: a HOLD for an unsupported instruction adds one `reasons` line per instruction:
+    `UNSUPPORTED_INSTRUCTION at <offset>, word <AArch64 word>: stopped <n> cases (first <case>;
+    <input ranges>)`. The `invalid_instruction` stop gains `word` (AArch64).
+  - `examples/strict_bounds`: the Phase 8 `find_byte` / `utf8_validate` contracts and suites, the
+    references and the page-safe over-read mutants M2, M3, M3b (REJECTed for
+    `machine.memory.access`; they pass native execution, `tests/strict_bounds.rs`).
 
 ## 0.1.0 — 2026-10-05
 

@@ -1,0 +1,30 @@
+schema = "mukoz.contract/1"
+id = "simd.neon_idiom"
+boundary = "routine"
+modifies = ["dst"]
+
+# One NEON idiom per artifact (tests/neon_idioms.rs): it reads src, writes up to 64 bytes of
+# vector results to dst and returns a scalar in x0. The contract states only the shape; the
+# value check is the emulated / native-routine differential (byte for byte, registers and dst).
+[inputs]
+src = { type = "bytes", max_len = 64 }
+
+[state]
+dst = { type = "bytes", max_len = 64 }
+
+[results]
+value = "bv64"
+
+[[requires]]
+id = "lens"
+expr = "len(input.src) == bv64(64) and len(before.dst) == bv64(64)"
+
+[[ensures]]
+id = "dst_len"
+expr = "len(after.dst) == bv64(64)"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

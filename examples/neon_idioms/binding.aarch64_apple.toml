@@ -1,0 +1,29 @@
+schema = "mukoz.binding/1"
+id = "simd.neon_idiom@aarch64-apple"
+contract = "simd.neon_idiom"
+target = "aarch64/raw/apple-arm64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[arguments]
+x0 = "addr(dst)"
+x1 = "addr(src)"
+
+[results]
+value = "x0"
+
+[regions.dst]
+size = "len(before.dst)"
+init = "before.dst"
+access = "rw"
+observe_as = "after.dst"
+
+[regions.src]
+size = "len(input.src)"
+init = "input.src"
+access = "r"
+
+[completion]
+kind = "return_to_sentinel"

@@ -272,7 +272,8 @@ unsafe fn enter(_: u64, _: u64, _: &BTreeMap<String, u64>, regions: &[RegionSetu
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn classify(sig: i32, addr: u64, rip: u64, err: u64, _far: u64, loc: &dyn Fn(u64) -> String) -> Stop {
+fn classify(sig: i32, addr: u64, rip: u64, err: u64, _far: u64, image: &Image) -> Stop {
+    let loc = |a: u64| image.locate(a);
     match sig {
         s if s == libc::SIGSEGV || s == libc::SIGBUS => {
             if err & 0x10 != 0 || addr == rip {
@@ -287,7 +288,7 @@ fn classify(sig: i32, addr: u64, rip: u64, err: u64, _far: u64, loc: &dyn Fn(u64
                 }
             }
         }
-        s if s == libc::SIGILL => Stop::InvalidInstruction { pc_offset: loc(rip) },
+        s if s == libc::SIGILL => crate::emu::invalid_instruction(image, crate::spec::Isa::X86_64, rip),
         s if s == libc::SIGFPE => Stop::ForbiddenEffect { pc_offset: loc(rip), effect: "interrupt/exception 0 (#DE, divide error)".into() },
         s if s == libc::SIGTRAP => Stop::ForbiddenEffect { pc_offset: loc(rip), effect: "interrupt/exception 3 (breakpoint)".into() },
         s => Stop::EngineError { error: format!("signal {s} at {}", loc(rip)) },
@@ -526,7 +527,8 @@ unsafe fn enter(_: u64, entry_sp: u64, regs_in: &BTreeMap<String, u64>, regions:
 }
 
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-fn classify(sig: i32, _addr: u64, pc: u64, esr: u64, far: u64, loc: &dyn Fn(u64) -> String) -> Stop {
+fn classify(sig: i32, _addr: u64, pc: u64, esr: u64, far: u64, image: &Image) -> Stop {
+    let loc = |a: u64| image.locate(a);
     let ec = esr >> 26 & 0x3f;
     match sig {
         // EC 0x20 instruction abort, 0x22 PC alignment fault: control left the code.
@@ -543,7 +545,7 @@ fn classify(sig: i32, _addr: u64, pc: u64, esr: u64, far: u64, loc: &dyn Fn(u64)
                 }
             }
         }
-        s if s == libc::SIGILL => Stop::InvalidInstruction { pc_offset: loc(pc) },
+        s if s == libc::SIGILL => crate::emu::invalid_instruction(image, crate::spec::Isa::Aarch64, pc),
         // The saved pc is past the `svc`.
         s if s == libc::SIGSYS => Stop::ForbiddenEffect { pc_offset: loc(pc.wrapping_sub(4)), effect: "system call with an invalid number (SIGSYS)".into() },
         s if s == libc::SIGTRAP => Stop::ForbiddenEffect { pc_offset: loc(pc), effect: "breakpoint (brk, SIGTRAP)".into() },
@@ -788,7 +790,6 @@ pub fn exec(image: &Image, stack_bytes: u64, rs: RoutineSetup, wall_ms: u64) -> 
         host::remove_dir(r);
     }
 
-    let loc = |a: u64| image.locate(a);
     let status = shm.word(H_STATUS);
     let signal = match exit {
         Exit::Signal(s) => Some(s),
@@ -808,7 +809,7 @@ pub fn exec(image: &Image, stack_bytes: u64, rs: RoutineSetup, wall_ms: u64) -> 
             let want = return_sp(isa, entry_sp);
             if sp == want { Stop::Returned } else { Stop::BadReturn { sp: format!("0x{sp:x}"), expected_sp: format!("0x{want:x}") } }
         }
-        Exit::Code(0) if status == 3 => classify(shm.word(H_SIG) as i32, shm.word(H_ADDR), shm.word(H_PC), shm.word(H_ERR), shm.word(H_FAR), &loc),
+        Exit::Code(0) if status == 3 => classify(shm.word(H_SIG) as i32, shm.word(H_ADDR), shm.word(H_PC), shm.word(H_ERR), shm.word(H_FAR), image),
         Exit::Code(c) => Stop::EngineError { error: format!("native child exited with {c} (status word {status})") },
     };
     let mut regs_out = BTreeMap::new();

@@ -199,7 +199,7 @@ At implementation time, fix the numbers against each OS's primary sources (the L
 | Event | Handling |
 |---|---|
 | Access to an unmapped address | Do not allocate a page automatically. If the contract or Binding forbids it, a counterexample; if it is outside the model, inconclusive |
-| Unsupported instruction | `UNSUPPORTED_DURING_RUN`. Do not replace it with a NOP |
+| Unsupported instruction | `UNSUPPORTED_DURING_RUN`. Do not replace it with a NOP. `reasons` names each such instruction (`UNSUPPORTED_INSTRUCTION at <offset>, word <AArch64 word>: …`) |
 | Unsupported syscall | If it is an effect forbidden by the contract, a counterexample; otherwise `UNSUPPORTED_DURING_RUN` |
 | Self-modifying code | Not supported. Treated as a W^X violation: a counterexample if the contract forbids it, otherwise inconclusive |
 

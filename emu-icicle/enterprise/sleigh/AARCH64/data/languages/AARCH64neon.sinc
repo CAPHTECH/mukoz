@@ -1434,6 +1434,7 @@ is b_31=0 & b_30=1 & b_2429=0b101110 & b_2223=0b00 & b_21=1 & b_1015=0b100011 & 
 is b_31=0 & b_30=0 & b_2429=0b101110 & b_2223=0b01 & b_21=1 & b_1015=0b100011 & Rd_VPR64.4H & Rn_VPR64.4H & Rm_VPR64.4H & Zd
 {
 	Rd_VPR64.4H = NEON_cmeq(Rn_VPR64.4H, Rm_VPR64.4H, 2:1);
+	zext_zd(Zd);
 }
 
 # C7.2.27 CMEQ (register) page C7-2062 line 120236 MATCH x2e208c00/mask=xbf20fc00
@@ -1458,6 +1459,7 @@ is b_31=0 & b_30=1 & b_2429=0b101110 & b_2223=0b01 & b_21=1 & b_1015=0b100011 & 
 is b_31=0 & b_30=0 & b_2429=0b101110 & b_2223=0b10 & b_21=1 & b_1015=0b100011 & Rd_VPR64.2S & Rn_VPR64.2S & Rm_VPR64.2S & Zd
 {
 	Rd_VPR64.2S = NEON_cmeq(Rn_VPR64.2S, Rm_VPR64.2S, 4:1);
+	zext_zd(Zd);
 }
 
 # C7.2.27 CMEQ (register) page C7-2062 line 120236 MATCH x2e208c00/mask=xbf20fc00
@@ -1529,7 +1531,10 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x10 & b_1216=0x
 :cmeq Rd_VPR128.2D, Rn_VPR128.2D, "#0"
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=3 & b_1721=0x10 & b_1216=0x9 & b_1011=2 & Rn_VPR128.2D & Rd_VPR128.2D & Zd
 {
-	Rd_VPR128.2D = NEON_cmeq(Rn_VPR128.2D, 0:8, 8:1);
+	TMPQ1[0,64] = 0:8 - zext(Rn_VPR128.2D[0,64] == 0:8);
+	TMPQ1[64,64] = 0:8 - zext(Rn_VPR128.2D[64,64] == 0:8);
+	Rd_VPR128.2D = TMPQ1;
+	zext_zq(Zd);
 }
 
 # C7.2.28 CMEQ (zero) page C7-2064 line 120376 MATCH x0e209800/mask=xbf3ffc00
@@ -1540,7 +1545,10 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=3 & b_1721=0x10 & b_1216=0x
 :cmeq Rd_VPR64.2S, Rn_VPR64.2S, "#0"
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x10 & b_1216=0x9 & b_1011=2 & Rn_VPR64.2S & Rd_VPR64.2S & Zd
 {
-	Rd_VPR64.2S = NEON_cmeq(Rn_VPR64.2S, 0:4, 4:1);
+	TMPQ1[0,32] = 0:4 - zext(Rn_VPR64.2S[0,32] == 0:4);
+	TMPQ1[32,32] = 0:4 - zext(Rn_VPR64.2S[32,32] == 0:4);
+	Rd_VPR64.2S = TMPQ1[0,64];
+	zext_zd(Zd);
 }
 
 # C7.2.28 CMEQ (zero) page C7-2064 line 120376 MATCH x0e209800/mask=xbf3ffc00
@@ -1551,7 +1559,12 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x10 & b_1216=0x
 :cmeq Rd_VPR64.4H, Rn_VPR64.4H, "#0"
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x10 & b_1216=0x9 & b_1011=2 & Rn_VPR64.4H & Rd_VPR64.4H & Zd
 {
-	Rd_VPR64.4H = NEON_cmeq(Rn_VPR64.4H, 0:2, 2:1);
+	TMPQ1[0,16] = 0:2 - zext(Rn_VPR64.4H[0,16] == 0:2);
+	TMPQ1[16,16] = 0:2 - zext(Rn_VPR64.4H[16,16] == 0:2);
+	TMPQ1[32,16] = 0:2 - zext(Rn_VPR64.4H[32,16] == 0:2);
+	TMPQ1[48,16] = 0:2 - zext(Rn_VPR64.4H[48,16] == 0:2);
+	Rd_VPR64.4H = TMPQ1[0,64];
+	zext_zd(Zd);
 }
 
 # C7.2.28 CMEQ (zero) page C7-2064 line 120376 MATCH x0e209800/mask=xbf3ffc00
@@ -1602,7 +1615,16 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x10 & b_1216=0x
 :cmeq Rd_VPR128.8H, Rn_VPR128.8H, "#0"
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x10 & b_1216=0x9 & b_1011=2 & Rn_VPR128.8H & Rd_VPR128.8H & Zd
 {
-	Rd_VPR128.8H = NEON_cmeq(Rn_VPR128.8H, 0:2, 2:1);
+	TMPQ1[0,16] = 0:2 - zext(Rn_VPR128.8H[0,16] == 0:2);
+	TMPQ1[16,16] = 0:2 - zext(Rn_VPR128.8H[16,16] == 0:2);
+	TMPQ1[32,16] = 0:2 - zext(Rn_VPR128.8H[32,16] == 0:2);
+	TMPQ1[48,16] = 0:2 - zext(Rn_VPR128.8H[48,16] == 0:2);
+	TMPQ1[64,16] = 0:2 - zext(Rn_VPR128.8H[64,16] == 0:2);
+	TMPQ1[80,16] = 0:2 - zext(Rn_VPR128.8H[80,16] == 0:2);
+	TMPQ1[96,16] = 0:2 - zext(Rn_VPR128.8H[96,16] == 0:2);
+	TMPQ1[112,16] = 0:2 - zext(Rn_VPR128.8H[112,16] == 0:2);
+	Rd_VPR128.8H = TMPQ1;
+	zext_zq(Zd);
 }
 
 # C7.2.28 CMEQ (zero) page C7-2064 line 120376 MATCH x5e209800/mask=xff3ffc00
@@ -1613,7 +1635,8 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x10 & b_1216=0x
 :cmeq Rd_FPR64, Rn_FPR64, "#0"
 is b_2431=0b01011110 & b_2223=0b11 & b_1021=0b100000100110 & Rd_FPR64 & Rn_FPR64 & Zd
 {
-	Rd_FPR64 = NEON_cmeq(Rn_FPR64, 0:4);
+	Rd_FPR64 = 0:8 - zext(Rn_FPR64 == 0:8);
+	zext_zd(Zd);
 }
 
 # C7.2.29 CMGE (register) page C7-2067 line 120534 MATCH x0e203c00/mask=xbf20fc00
@@ -2116,7 +2139,16 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=2 & b_2121=1 & Rm_VPR128.4S
 :cmhi Rd_VPR64.8B, Rn_VPR64.8B, Rm_VPR64.8B
 is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_2121=1 & Rm_VPR64.8B & b_1115=0x6 & b_1010=1 & Rn_VPR64.8B & Rd_VPR64.8B & Zd
 {
-	Rd_VPR64.8B = NEON_cmhi(Rn_VPR64.8B, Rm_VPR64.8B, 1:1);
+	TMPD1[0,8] = 0:1 - (Rn_VPR64.8B[0,8] > Rm_VPR64.8B[0,8]);
+	TMPD1[8,8] = 0:1 - (Rn_VPR64.8B[8,8] > Rm_VPR64.8B[8,8]);
+	TMPD1[16,8] = 0:1 - (Rn_VPR64.8B[16,8] > Rm_VPR64.8B[16,8]);
+	TMPD1[24,8] = 0:1 - (Rn_VPR64.8B[24,8] > Rm_VPR64.8B[24,8]);
+	TMPD1[32,8] = 0:1 - (Rn_VPR64.8B[32,8] > Rm_VPR64.8B[32,8]);
+	TMPD1[40,8] = 0:1 - (Rn_VPR64.8B[40,8] > Rm_VPR64.8B[40,8]);
+	TMPD1[48,8] = 0:1 - (Rn_VPR64.8B[48,8] > Rm_VPR64.8B[48,8]);
+	TMPD1[56,8] = 0:1 - (Rn_VPR64.8B[56,8] > Rm_VPR64.8B[56,8]);
+	Rd_VPR64.8B = TMPD1;
+	zext_zd(Zd);
 }
 
 # C7.2.33 CMHI (register) page C7-2079 line 121148 MATCH x2e203400/mask=xbf20fc00
@@ -13073,7 +13105,33 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xf & b_2123=1 & Imm_shr_imm32 & b_1115=0x11 & 
 :rshrn Rd_VPR64.8B, Rn_VPR128.8H, Imm_shr_imm8
 is b_3131=0 & q=0 & u=0 & b_2428=0xf & b_1923=0x1 & Imm_shr_imm8 & b_1115=0x11 & b_1010=1 & Rn_VPR128.8H & Rd_VPR64.8B & Zd
 {
-	Rd_VPR64.8B = NEON_rshrn(Rd_VPR64.8B, Rn_VPR128.8H, Imm_shr_imm8:1, 2:1);
+	local sh:4 = Imm_shr_imm8;
+	local rnd:4 = 1:4 << (sh - 1:4);
+	local w0:4 = zext(Rn_VPR128.8H[0,16]);
+	local e0:4 = (w0 + rnd) >> sh;
+	local w1:4 = zext(Rn_VPR128.8H[16,16]);
+	local e1:4 = (w1 + rnd) >> sh;
+	local w2:4 = zext(Rn_VPR128.8H[32,16]);
+	local e2:4 = (w2 + rnd) >> sh;
+	local w3:4 = zext(Rn_VPR128.8H[48,16]);
+	local e3:4 = (w3 + rnd) >> sh;
+	local w4:4 = zext(Rn_VPR128.8H[64,16]);
+	local e4:4 = (w4 + rnd) >> sh;
+	local w5:4 = zext(Rn_VPR128.8H[80,16]);
+	local e5:4 = (w5 + rnd) >> sh;
+	local w6:4 = zext(Rn_VPR128.8H[96,16]);
+	local e6:4 = (w6 + rnd) >> sh;
+	local w7:4 = zext(Rn_VPR128.8H[112,16]);
+	local e7:4 = (w7 + rnd) >> sh;
+	Rd_VPR64.8B[0,8] = e0:1;
+	Rd_VPR64.8B[8,8] = e1:1;
+	Rd_VPR64.8B[16,8] = e2:1;
+	Rd_VPR64.8B[24,8] = e3:1;
+	Rd_VPR64.8B[32,8] = e4:1;
+	Rd_VPR64.8B[40,8] = e5:1;
+	Rd_VPR64.8B[48,8] = e6:1;
+	Rd_VPR64.8B[56,8] = e7:1;
+	zext_zd(Zd);
 }
 
 # C7.2.222 RSHRN, RSHRN2 page C7-2526 line 147791 MATCH x0f008c00/mask=xbf80fc00
@@ -15773,7 +15831,26 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 :sli Rd_VPR128.16B, Rn_VPR128.16B, Imm_uimm3
 is b_3131=0 & q=1 & u=1 & b_2428=0xf & b_1923=0x1 & Imm_uimm3 & b_1115=0xa & b_1010=1 & Rn_VPR128.16B & Rd_VPR128.16B & Zd
 {
-	Rd_VPR128.16B = NEON_sli(Rd_VPR128.16B, Rn_VPR128.16B, Imm_uimm3:1, 1:1);
+	local sh:1 = Imm_uimm3:1;
+	local keep:1 = ~(0xff:1 << sh);
+	TMPQ1[0,8] = (Rd_VPR128.16B[0,8] & keep) | (Rn_VPR128.16B[0,8] << sh);
+	TMPQ1[8,8] = (Rd_VPR128.16B[8,8] & keep) | (Rn_VPR128.16B[8,8] << sh);
+	TMPQ1[16,8] = (Rd_VPR128.16B[16,8] & keep) | (Rn_VPR128.16B[16,8] << sh);
+	TMPQ1[24,8] = (Rd_VPR128.16B[24,8] & keep) | (Rn_VPR128.16B[24,8] << sh);
+	TMPQ1[32,8] = (Rd_VPR128.16B[32,8] & keep) | (Rn_VPR128.16B[32,8] << sh);
+	TMPQ1[40,8] = (Rd_VPR128.16B[40,8] & keep) | (Rn_VPR128.16B[40,8] << sh);
+	TMPQ1[48,8] = (Rd_VPR128.16B[48,8] & keep) | (Rn_VPR128.16B[48,8] << sh);
+	TMPQ1[56,8] = (Rd_VPR128.16B[56,8] & keep) | (Rn_VPR128.16B[56,8] << sh);
+	TMPQ1[64,8] = (Rd_VPR128.16B[64,8] & keep) | (Rn_VPR128.16B[64,8] << sh);
+	TMPQ1[72,8] = (Rd_VPR128.16B[72,8] & keep) | (Rn_VPR128.16B[72,8] << sh);
+	TMPQ1[80,8] = (Rd_VPR128.16B[80,8] & keep) | (Rn_VPR128.16B[80,8] << sh);
+	TMPQ1[88,8] = (Rd_VPR128.16B[88,8] & keep) | (Rn_VPR128.16B[88,8] << sh);
+	TMPQ1[96,8] = (Rd_VPR128.16B[96,8] & keep) | (Rn_VPR128.16B[96,8] << sh);
+	TMPQ1[104,8] = (Rd_VPR128.16B[104,8] & keep) | (Rn_VPR128.16B[104,8] << sh);
+	TMPQ1[112,8] = (Rd_VPR128.16B[112,8] & keep) | (Rn_VPR128.16B[112,8] << sh);
+	TMPQ1[120,8] = (Rd_VPR128.16B[120,8] & keep) | (Rn_VPR128.16B[120,8] << sh);
+	Rd_VPR128.16B = TMPQ1;
+	zext_zq(Zd);
 }
 
 # C7.2.258 SLI page C7-2591 line 151468 MATCH x2f005400/mask=xbf80fc00
@@ -15828,7 +15905,18 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xf & b_2123=1 & Imm_uimm5 & b_1115=0xa & b_101
 :sli Rd_VPR64.8B, Rn_VPR64.8B, Imm_uimm3
 is b_3131=0 & q=0 & u=1 & b_2428=0xf & b_1923=0x1 & Imm_uimm3 & b_1115=0xa & b_1010=1 & Rn_VPR64.8B & Rd_VPR64.8B & Zd
 {
-	Rd_VPR64.8B = NEON_sli(Rd_VPR64.8B, Rn_VPR64.8B, Imm_uimm3:1, 1:1);
+	local sh:1 = Imm_uimm3:1;
+	local keep:1 = ~(0xff:1 << sh);
+	TMPQ1[0,8] = (Rd_VPR64.8B[0,8] & keep) | (Rn_VPR64.8B[0,8] << sh);
+	TMPQ1[8,8] = (Rd_VPR64.8B[8,8] & keep) | (Rn_VPR64.8B[8,8] << sh);
+	TMPQ1[16,8] = (Rd_VPR64.8B[16,8] & keep) | (Rn_VPR64.8B[16,8] << sh);
+	TMPQ1[24,8] = (Rd_VPR64.8B[24,8] & keep) | (Rn_VPR64.8B[24,8] << sh);
+	TMPQ1[32,8] = (Rd_VPR64.8B[32,8] & keep) | (Rn_VPR64.8B[32,8] << sh);
+	TMPQ1[40,8] = (Rd_VPR64.8B[40,8] & keep) | (Rn_VPR64.8B[40,8] << sh);
+	TMPQ1[48,8] = (Rd_VPR64.8B[48,8] & keep) | (Rn_VPR64.8B[48,8] << sh);
+	TMPQ1[56,8] = (Rd_VPR64.8B[56,8] & keep) | (Rn_VPR64.8B[56,8] << sh);
+	Rd_VPR64.8B = TMPQ1[0,64];
+	zext_zd(Zd);
 }
 
 # C7.2.258 SLI page C7-2591 line 151468 MATCH x2f005400/mask=xbf80fc00
@@ -16102,6 +16190,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.16B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_smaxv(Rn_VPR128.16B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.270 SMAXV page C7-2616 line 152715 MATCH x0e30a800/mask=xbf3ffc00
@@ -16113,6 +16202,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR64.8B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_smaxv(Rn_VPR64.8B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.270 SMAXV page C7-2616 line 152715 MATCH x0e30a800/mask=xbf3ffc00
@@ -16124,6 +16214,7 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR64.4H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_smaxv(Rn_VPR64.4H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.270 SMAXV page C7-2616 line 152715 MATCH x0e30a800/mask=xbf3ffc00
@@ -16135,6 +16226,7 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.8H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_smaxv(Rn_VPR128.8H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.270 SMAXV page C7-2616 line 152715 MATCH x0e30a800/mask=xbf3ffc00
@@ -16146,6 +16238,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.4S & Rd_FPR32 & Zd
 {
 	Rd_FPR32 = NEON_smaxv(Rn_VPR128.4S, 4:1);
+	zext_zs(Zd);
 }
 
 # C7.2.271 SMIN page C7-2618 line 152818 MATCH x0e206c00/mask=xbf20fc00
@@ -16289,6 +16382,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.16B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_sminv(Rn_VPR128.16B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.273 SMINV page C7-2622 line 153024 MATCH x0e31a800/mask=xbf3ffc00
@@ -16300,6 +16394,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR64.8B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_sminv(Rn_VPR64.8B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.273 SMINV page C7-2622 line 153024 MATCH x0e31a800/mask=xbf3ffc00
@@ -16311,6 +16406,7 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR64.4H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_sminv(Rn_VPR64.4H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.273 SMINV page C7-2622 line 153024 MATCH x0e31a800/mask=xbf3ffc00
@@ -16322,6 +16418,7 @@ is b_3131=0 & q=0 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.8H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_sminv(Rn_VPR128.8H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.273 SMINV page C7-2622 line 153024 MATCH x0e31a800/mask=xbf3ffc00
@@ -16333,6 +16430,7 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=0 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.4S & Rd_FPR32 & Zd
 {
 	Rd_FPR32 = NEON_sminv(Rn_VPR128.4S, 4:1);
+	zext_zs(Zd);
 }
 
 # C7.2.274 SMLAL, SMLAL2 (by element) page C7-2624 line 153127 MATCH x0f002000/mask=xbf00f400
@@ -23247,6 +23345,46 @@ is b_3131=0 & q=1 & u=0 & b_2428=0xf & b_2023=0x1 & Imm_uimm4=0 & b_1115=0x14 & 
 
 # C7.2.322 TBL page C7-1717 line 99409 KEEPWITH
 
+# TBL / TBX with a 2-, 3- or 4-register table, 16 lanes in one loop (icicle allows 256 temporaries per
+# instruction, too few for 16 unrolled lanes). The table is up to eight 64-bit halves h0..h7 (unused
+# halves 0) of nb bytes; lane k reads index byte k of i_lo:i_hi, and an index at or beyond nb gives
+# byte k of d_lo:d_hi (0 for TBL, Vd for TBX). The result bytes are shifted in from the top.
+macro tbl16(res_lo, res_hi, i_lo, i_hi, d_lo, d_hi, nb, h0, h1, h2, h3, h4, h5, h6, h7) {
+	local ci_lo:8 = i_lo;
+	local ci_hi:8 = i_hi;
+	local cd_lo:8 = d_lo;
+	local cd_hi:8 = d_hi;
+	local acc_lo:8 = 0:8;
+	local acc_hi:8 = 0:8;
+	local k:1 = 0:1;
+<tbl16_lp>
+	local idx:1 = ci_lo:1;
+	local defb:1 = cd_lo:1;
+	local bsh:1 = (idx & 7:1) << 3;
+	local hsel:1 = idx >> 3;
+	local pick:8 = (((h0 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 0:1)))
+		| (((h1 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 1:1)))
+		| (((h2 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 2:1)))
+		| (((h3 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 3:1)))
+		| (((h4 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 4:1)))
+		| (((h5 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 5:1)))
+		| (((h6 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 6:1)))
+		| (((h7 >> bsh) & 0xff:8) & (0:8 - zext(hsel == 7:1)));
+	local in_rng:1 = 0:1 - (idx < nb);
+	local val:1 = (pick:1 & in_rng) | (defb & (~in_rng));
+	acc_lo = (acc_lo >> 8) | (acc_hi << 56);
+	acc_hi = (acc_hi >> 8) | (zext(val) << 56);
+	ci_lo = (ci_lo >> 8) | (ci_hi << 56);
+	ci_hi = ci_hi >> 8;
+	cd_lo = (cd_lo >> 8) | (cd_hi << 56);
+	cd_hi = cd_hi >> 8;
+	k = k + 1:1;
+	if (k < 16:1) goto <tbl16_lp>;
+	res_lo = acc_lo;
+	res_hi = acc_hi;
+}
+
+
 tblx: "tbl" is b_12=0 { local tmp:16 = zext(0:8); export tmp; }
 tblx: "tbx" is b_12=1 & Rd_VPR128 { export Rd_VPR128; }
 
@@ -23381,7 +23519,20 @@ is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=0 & b_1314=0b01 & R
 :^tblx Rd_VPR128.16B, "{"^Rn_VPR128.16B^", "^Rnn_VPR128.16B^"}", Rm_VPR128.16B
 is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=1 & b_1314=0b01 & Rm_VPR128.16B & Rn_VPR128.16B & Rnn_VPR128.16B & Rd_VPR128.16B & tblx & Zd
 {
-	Rd_VPR128.16B = a64_TBL(tblx, Rn_VPR128.16B, Rnn_VPR128.16B, Rm_VPR128.16B);
+	local d:16 = tblx;
+	local d_lo:8 = d[0,64];
+	local d_hi:8 = d[64,64];
+	local i_lo:8 = Rm_VPR128.16B[0,64];
+	local i_hi:8 = Rm_VPR128.16B[64,64];
+	local t0:8 = Rn_VPR128.16B[0,64];
+	local t1:8 = Rn_VPR128.16B[64,64];
+	local t2:8 = Rnn_VPR128.16B[0,64];
+	local t3:8 = Rnn_VPR128.16B[64,64];
+	local r_lo:8;
+	local r_hi:8;
+	tbl16(r_lo, r_hi, i_lo, i_hi, d_lo, d_hi, 32:1, t0, t1, t2, t3, 0:8, 0:8, 0:8, 0:8);
+	Rd_VPR128.16B[0,64] = r_lo;
+	Rd_VPR128.16B[64,64] = r_hi;
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -23411,7 +23562,22 @@ is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=0 & b_1314=0b10 & R
 :^tblx Rd_VPR128.16B, "{"^Rn_VPR128.16B^", "^Rnn_VPR128.16B^", "^Rnnn_VPR128.16B^"}", Rm_VPR128.16B
 is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=1 & b_1314=0b10 & Rm_VPR128.16B & Rn_VPR128.16B & Rnn_VPR128.16B & Rnnn_VPR128.16B & Rd_VPR128.16B & tblx & Zd
 {
-	Rd_VPR128.16B = a64_TBL(tblx, Rn_VPR128.16B, Rnn_VPR128.16B, Rnnn_VPR128.16B, Rm_VPR128.16B);
+	local d:16 = tblx;
+	local d_lo:8 = d[0,64];
+	local d_hi:8 = d[64,64];
+	local i_lo:8 = Rm_VPR128.16B[0,64];
+	local i_hi:8 = Rm_VPR128.16B[64,64];
+	local t0:8 = Rn_VPR128.16B[0,64];
+	local t1:8 = Rn_VPR128.16B[64,64];
+	local t2:8 = Rnn_VPR128.16B[0,64];
+	local t3:8 = Rnn_VPR128.16B[64,64];
+	local t4:8 = Rnnn_VPR128.16B[0,64];
+	local t5:8 = Rnnn_VPR128.16B[64,64];
+	local r_lo:8;
+	local r_hi:8;
+	tbl16(r_lo, r_hi, i_lo, i_hi, d_lo, d_hi, 48:1, t0, t1, t2, t3, t4, t5, 0:8, 0:8);
+	Rd_VPR128.16B[0,64] = r_lo;
+	Rd_VPR128.16B[64,64] = r_hi;
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -23441,7 +23607,24 @@ is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=0 & b_1314=0b11 & R
 :^tblx Rd_VPR128.16B, "{"^Rn_VPR128.16B^", "^Rnn_VPR128.16B^", "^Rnnn_VPR128.16B^", "^Rnnnn_VPR128.16B^"}", Rm_VPR128.16B
 is b_31=0 & b_2129=0b001110000 & b_15=0 & b_1011=0b00 & b_30=1 & b_1314=0b11 & Rm_VPR128.16B & Rn_VPR128.16B & Rnn_VPR128.16B & Rnnn_VPR128.16B & Rnnnn_VPR128.16B & Rd_VPR128.16B & tblx & Zd
 {
-	Rd_VPR128.16B = a64_TBL(tblx, Rn_VPR128.16B, Rnn_VPR128.16B, Rnnn_VPR128.16B, Rnnnn_VPR128.16B, Rm_VPR128.16B);
+	local d:16 = tblx;
+	local d_lo:8 = d[0,64];
+	local d_hi:8 = d[64,64];
+	local i_lo:8 = Rm_VPR128.16B[0,64];
+	local i_hi:8 = Rm_VPR128.16B[64,64];
+	local t0:8 = Rn_VPR128.16B[0,64];
+	local t1:8 = Rn_VPR128.16B[64,64];
+	local t2:8 = Rnn_VPR128.16B[0,64];
+	local t3:8 = Rnn_VPR128.16B[64,64];
+	local t4:8 = Rnnn_VPR128.16B[0,64];
+	local t5:8 = Rnnn_VPR128.16B[64,64];
+	local t6:8 = Rnnnn_VPR128.16B[0,64];
+	local t7:8 = Rnnnn_VPR128.16B[64,64];
+	local r_lo:8;
+	local r_hi:8;
+	tbl16(r_lo, r_hi, i_lo, i_hi, d_lo, d_hi, 64:1, t0, t1, t2, t3, t4, t5, t6, t7);
+	Rd_VPR128.16B[0,64] = r_lo;
+	Rd_VPR128.16B[64,64] = r_hi;
 	zext_zq(Zd); # zero upper 16 bytes of Zd
 }
 
@@ -25795,6 +25978,19 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 	Rd_VPR128.8H = NEON_umax(Rn_VPR128.8H, Rm_VPR128.8H, 2:1);
 }
 
+# Unsigned byte maximum / minimum of a and b, for UMAXP / UMAXV and UMINP.
+macro umax1(res, a, b) {
+	local cmp:1 = (a > b);
+	local m:1 = 0:1 - cmp;
+	res = (a & m) | (b & (~m));
+}
+
+macro umin1(res, a, b) {
+	local cmp:1 = (a < b);
+	local m:1 = 0:1 - cmp;
+	res = (a & m) | (b & (~m));
+}
+
 # C7.2.361 UMAXP page C7-2847 line 166265 MATCH x2e20a400/mask=xbf20fc00
 # CONSTRUCT x6e20a400/mask=xffe0fc00 MATCHED 1 DOCUMENTED OPCODES
 # SMACRO(pseudo) ARG1 ARG2 ARG3 =NEON_umaxp/2@1
@@ -25803,7 +25999,71 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 :umaxp Rd_VPR128.16B, Rn_VPR128.16B, Rm_VPR128.16B
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_2121=1 & Rm_VPR128.16B & b_1115=0x14 & b_1010=1 & Rn_VPR128.16B & Rd_VPR128.16B & Zd
 {
-	Rd_VPR128.16B = NEON_umaxp(Rn_VPR128.16B, Rm_VPR128.16B, 1:1);
+	local n0:1 = Rn_VPR128.16B[0,8];
+	local n1:1 = Rn_VPR128.16B[8,8];
+	local n2:1 = Rn_VPR128.16B[16,8];
+	local n3:1 = Rn_VPR128.16B[24,8];
+	local n4:1 = Rn_VPR128.16B[32,8];
+	local n5:1 = Rn_VPR128.16B[40,8];
+	local n6:1 = Rn_VPR128.16B[48,8];
+	local n7:1 = Rn_VPR128.16B[56,8];
+	local n8:1 = Rn_VPR128.16B[64,8];
+	local n9:1 = Rn_VPR128.16B[72,8];
+	local n10:1 = Rn_VPR128.16B[80,8];
+	local n11:1 = Rn_VPR128.16B[88,8];
+	local n12:1 = Rn_VPR128.16B[96,8];
+	local n13:1 = Rn_VPR128.16B[104,8];
+	local n14:1 = Rn_VPR128.16B[112,8];
+	local n15:1 = Rn_VPR128.16B[120,8];
+	local m0:1 = Rm_VPR128.16B[0,8];
+	local m1:1 = Rm_VPR128.16B[8,8];
+	local m2:1 = Rm_VPR128.16B[16,8];
+	local m3:1 = Rm_VPR128.16B[24,8];
+	local m4:1 = Rm_VPR128.16B[32,8];
+	local m5:1 = Rm_VPR128.16B[40,8];
+	local m6:1 = Rm_VPR128.16B[48,8];
+	local m7:1 = Rm_VPR128.16B[56,8];
+	local m8:1 = Rm_VPR128.16B[64,8];
+	local m9:1 = Rm_VPR128.16B[72,8];
+	local m10:1 = Rm_VPR128.16B[80,8];
+	local m11:1 = Rm_VPR128.16B[88,8];
+	local m12:1 = Rm_VPR128.16B[96,8];
+	local m13:1 = Rm_VPR128.16B[104,8];
+	local m14:1 = Rm_VPR128.16B[112,8];
+	local m15:1 = Rm_VPR128.16B[120,8];
+	local r0:1; umax1(r0, n0, n1);
+	local r1:1; umax1(r1, n2, n3);
+	local r2:1; umax1(r2, n4, n5);
+	local r3:1; umax1(r3, n6, n7);
+	local r4:1; umax1(r4, n8, n9);
+	local r5:1; umax1(r5, n10, n11);
+	local r6:1; umax1(r6, n12, n13);
+	local r7:1; umax1(r7, n14, n15);
+	local r8:1; umax1(r8, m0, m1);
+	local r9:1; umax1(r9, m2, m3);
+	local r10:1; umax1(r10, m4, m5);
+	local r11:1; umax1(r11, m6, m7);
+	local r12:1; umax1(r12, m8, m9);
+	local r13:1; umax1(r13, m10, m11);
+	local r14:1; umax1(r14, m12, m13);
+	local r15:1; umax1(r15, m14, m15);
+	Rd_VPR128.16B[0,8] = r0;
+	Rd_VPR128.16B[8,8] = r1;
+	Rd_VPR128.16B[16,8] = r2;
+	Rd_VPR128.16B[24,8] = r3;
+	Rd_VPR128.16B[32,8] = r4;
+	Rd_VPR128.16B[40,8] = r5;
+	Rd_VPR128.16B[48,8] = r6;
+	Rd_VPR128.16B[56,8] = r7;
+	Rd_VPR128.16B[64,8] = r8;
+	Rd_VPR128.16B[72,8] = r9;
+	Rd_VPR128.16B[80,8] = r10;
+	Rd_VPR128.16B[88,8] = r11;
+	Rd_VPR128.16B[96,8] = r12;
+	Rd_VPR128.16B[104,8] = r13;
+	Rd_VPR128.16B[112,8] = r14;
+	Rd_VPR128.16B[120,8] = r15;
+	zext_zq(Zd);
 }
 
 # C7.2.361 UMAXP page C7-2847 line 166265 MATCH x2e20a400/mask=xbf20fc00
@@ -25865,12 +26125,6 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 # CONSTRUCT x6e30a800/mask=xfffffc00 MATCHED 1 DOCUMENTED OPCODES
 # SMACRO(pseudo) ARG1 ARG2 =NEON_umaxv/1@1
 # AUNIT --inst x6e30a800/mask=xfffffc00 --status nopcodeop
-
-macro umax1(res, a, b) {
-	local cmp:1 = (a > b);
-	local m:1 = 0:1 - cmp;
-	res = (a & m) | (b & (~m));
-}
 
 :umaxv Rd_FPR8, Rn_VPR128.16B
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.16B & Rd_FPR8 & Zd
@@ -25934,6 +26188,7 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR64.4H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_umaxv(Rn_VPR64.4H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.362 UMAXV page C7-2849 line 166369 MATCH x2e30a800/mask=xbf3ffc00
@@ -25945,6 +26200,7 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.8H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_umaxv(Rn_VPR128.8H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.362 UMAXV page C7-2849 line 166369 MATCH x2e30a800/mask=xbf3ffc00
@@ -25956,6 +26212,7 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x18 & b_1216=0xa & b_1011=2 & Rn_VPR128.4S & Rd_FPR32 & Zd
 {
 	Rd_FPR32 = NEON_umaxv(Rn_VPR128.4S, 4:1);
+	zext_zs(Zd);
 }
 
 # C7.2.363 UMIN page C7-2851 line 166472 MATCH x2e206c00/mask=xbf20fc00
@@ -26032,7 +26289,71 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 :uminp Rd_VPR128.16B, Rn_VPR128.16B, Rm_VPR128.16B
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_2121=1 & Rm_VPR128.16B & b_1115=0x15 & b_1010=1 & Rn_VPR128.16B & Rd_VPR128.16B & Zd
 {
-	Rd_VPR128.16B = NEON_uminp(Rn_VPR128.16B, Rm_VPR128.16B, 1:1);
+	local n0:1 = Rn_VPR128.16B[0,8];
+	local n1:1 = Rn_VPR128.16B[8,8];
+	local n2:1 = Rn_VPR128.16B[16,8];
+	local n3:1 = Rn_VPR128.16B[24,8];
+	local n4:1 = Rn_VPR128.16B[32,8];
+	local n5:1 = Rn_VPR128.16B[40,8];
+	local n6:1 = Rn_VPR128.16B[48,8];
+	local n7:1 = Rn_VPR128.16B[56,8];
+	local n8:1 = Rn_VPR128.16B[64,8];
+	local n9:1 = Rn_VPR128.16B[72,8];
+	local n10:1 = Rn_VPR128.16B[80,8];
+	local n11:1 = Rn_VPR128.16B[88,8];
+	local n12:1 = Rn_VPR128.16B[96,8];
+	local n13:1 = Rn_VPR128.16B[104,8];
+	local n14:1 = Rn_VPR128.16B[112,8];
+	local n15:1 = Rn_VPR128.16B[120,8];
+	local m0:1 = Rm_VPR128.16B[0,8];
+	local m1:1 = Rm_VPR128.16B[8,8];
+	local m2:1 = Rm_VPR128.16B[16,8];
+	local m3:1 = Rm_VPR128.16B[24,8];
+	local m4:1 = Rm_VPR128.16B[32,8];
+	local m5:1 = Rm_VPR128.16B[40,8];
+	local m6:1 = Rm_VPR128.16B[48,8];
+	local m7:1 = Rm_VPR128.16B[56,8];
+	local m8:1 = Rm_VPR128.16B[64,8];
+	local m9:1 = Rm_VPR128.16B[72,8];
+	local m10:1 = Rm_VPR128.16B[80,8];
+	local m11:1 = Rm_VPR128.16B[88,8];
+	local m12:1 = Rm_VPR128.16B[96,8];
+	local m13:1 = Rm_VPR128.16B[104,8];
+	local m14:1 = Rm_VPR128.16B[112,8];
+	local m15:1 = Rm_VPR128.16B[120,8];
+	local r0:1; umin1(r0, n0, n1);
+	local r1:1; umin1(r1, n2, n3);
+	local r2:1; umin1(r2, n4, n5);
+	local r3:1; umin1(r3, n6, n7);
+	local r4:1; umin1(r4, n8, n9);
+	local r5:1; umin1(r5, n10, n11);
+	local r6:1; umin1(r6, n12, n13);
+	local r7:1; umin1(r7, n14, n15);
+	local r8:1; umin1(r8, m0, m1);
+	local r9:1; umin1(r9, m2, m3);
+	local r10:1; umin1(r10, m4, m5);
+	local r11:1; umin1(r11, m6, m7);
+	local r12:1; umin1(r12, m8, m9);
+	local r13:1; umin1(r13, m10, m11);
+	local r14:1; umin1(r14, m12, m13);
+	local r15:1; umin1(r15, m14, m15);
+	Rd_VPR128.16B[0,8] = r0;
+	Rd_VPR128.16B[8,8] = r1;
+	Rd_VPR128.16B[16,8] = r2;
+	Rd_VPR128.16B[24,8] = r3;
+	Rd_VPR128.16B[32,8] = r4;
+	Rd_VPR128.16B[40,8] = r5;
+	Rd_VPR128.16B[48,8] = r6;
+	Rd_VPR128.16B[56,8] = r7;
+	Rd_VPR128.16B[64,8] = r8;
+	Rd_VPR128.16B[72,8] = r9;
+	Rd_VPR128.16B[80,8] = r10;
+	Rd_VPR128.16B[88,8] = r11;
+	Rd_VPR128.16B[96,8] = r12;
+	Rd_VPR128.16B[104,8] = r13;
+	Rd_VPR128.16B[112,8] = r14;
+	Rd_VPR128.16B[120,8] = r15;
+	zext_zq(Zd);
 }
 
 # C7.2.364 UMINP page C7-2853 line 166574 MATCH x2e20ac00/mask=xbf20fc00
@@ -26099,6 +26420,7 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_2121=1 & Rm_VPR128.8H
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.16B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_uminv(Rn_VPR128.16B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.365 UMINV page C7-2855 line 166678 MATCH x2e31a800/mask=xbf3ffc00
@@ -26110,6 +26432,7 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR64.8B & Rd_FPR8 & Zd
 {
 	Rd_FPR8 = NEON_uminv(Rn_VPR64.8B, 1:1);
+	zext_zb(Zd);
 }
 
 # C7.2.365 UMINV page C7-2855 line 166678 MATCH x2e31a800/mask=xbf3ffc00
@@ -26121,6 +26444,7 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=0 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR64.4H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_uminv(Rn_VPR64.4H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.365 UMINV page C7-2855 line 166678 MATCH x2e31a800/mask=xbf3ffc00
@@ -26132,6 +26456,7 @@ is b_3131=0 & q=0 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.8H & Rd_FPR16 & Zd
 {
 	Rd_FPR16 = NEON_uminv(Rn_VPR128.8H, 2:1);
+	zext_zh(Zd);
 }
 
 # C7.2.365 UMINV page C7-2855 line 166678 MATCH x2e31a800/mask=xbf3ffc00
@@ -26143,6 +26468,7 @@ is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=1 & b_1721=0x18 & b_1216=0x
 is b_3131=0 & q=1 & u=1 & b_2428=0xe & advSIMD3.size=2 & b_1721=0x18 & b_1216=0x1a & b_1011=2 & Rn_VPR128.4S & Rd_FPR32 & Zd
 {
 	Rd_FPR32 = NEON_uminv(Rn_VPR128.4S, 4:1);
+	zext_zs(Zd);
 }
 
 # C7.2.366 UMLAL, UMLAL2 (by element) page C7-2857 line 166781 MATCH x2f002000/mask=xbf00f400

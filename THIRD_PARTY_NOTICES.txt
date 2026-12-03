@@ -316,6 +316,12 @@ Summary of modifications by CAPH TECH Inc. (2026):
   `TBL`/`EXT`, `EOR3`, `PMULL`/`PMULL2`, `UQSUB`, `SRI`, exact single-rounding
   `FMADD`/`FMSUB` (binary32), and vector `SCVTF`), and ARMv8.6-A I8MM
   `SMMLA`/`USMMLA`/`UMMLA` (32-bit wrapping matrix multiply-accumulate).
+  2026-12-03: `SLI` (`.16B`, `.8B`), `CMHI` (register, `.8B`), `RSHRN` (`.8B`),
+  `UMAXP`/`UMINP` (`.16B`) and `TBL`/`TBX` with 2, 3 or 4 table registers (`.16B`);
+  `UMINV`/`SMINV`/`SMAXV` (every form), `UMAXV` (`.4H`/`.8H`/`.4S`) and the 64-bit
+  `CMEQ` (register) forms now zero the rest of the vector register, and `CMEQ` (zero)
+  is computed per lane (the helper read its constant operand past its end) and
+  `CMEQ Dd, Dn, #0` directly (it raised an engine error).
 
 ------------------------------------------------------------------------
 LICENSE-APACHE — used by:

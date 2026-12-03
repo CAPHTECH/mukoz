@@ -566,6 +566,7 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
     let summaries = judge::aggregate(&properties, &per_case, skipped);
     let generated_total = total + generated.stats.excluded_by_requires;
     let (mut admission, mut reasons) = judge::admit(&summaries, total, generated_total, l.suite.limits.min_admitted_cases);
+    reasons.extend(unsupported_sites(&generated.cases, &observations));
     // docs/03 3.6 rule 4: emulated results count only with a valid EngineQualification.
     let qualification = if emulated {
         let (q, ran_now, ok) = crate::qualify::ensure(o.store, l.binding.target.isa);
@@ -792,6 +793,43 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
     });
     o.store.put_item(&run_id, &json!({ "kind": "run", "data": data }))?;
     Ok((data, admission))
+}
+
+/// One line per instruction the executor could not run (docs/11): where, its word, how many cases
+/// stopped there, the first of them and the input ranges of those cases, so the cause is named
+/// without bisecting the artifact with further checks. Most cases first.
+fn unsupported_sites(cases: &[Case], observations: &[Observation]) -> Vec<String> {
+    let mut sites: Vec<((&str, Option<&str>), Vec<usize>)> = Vec::new();
+    for (i, o) in observations.iter().enumerate() {
+        if let emu::Stop::InvalidInstruction { pc_offset, word } = &o.stop {
+            let key = (pc_offset.as_str(), word.as_deref());
+            match sites.iter_mut().find(|(k, _)| *k == key) {
+                Some((_, v)) => v.push(i),
+                None => sites.push((key, vec![i])),
+            }
+        }
+    }
+    sites.sort_by_key(|(_, v)| std::cmp::Reverse(v.len()));
+    sites
+        .into_iter()
+        .map(|((at, word), idx)| {
+            let subset: Vec<Case> = idx.iter().map(|&i| cases[i].clone()).collect();
+            let ranges: Vec<String> = plan::input_summary(&subset)
+                .as_object()
+                .map(|m| {
+                    m.iter()
+                        .map(|(k, v)| match v["type"].as_str() {
+                            Some("bytes") => format!("{k} len {}..{}", v["len_min"], v["len_max"]),
+                            Some("bool") => format!("{k} true {} / false {}", v["true"], v["false"]),
+                            _ => format!("{k} {}..{}", v["min"].as_str().unwrap_or("?"), v["max"].as_str().unwrap_or("?")),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let word = word.map(|w| format!(", word {w}")).unwrap_or_default();
+            format!("UNSUPPORTED_INSTRUCTION at {at}{word}: stopped {} cases (first {}; {})", idx.len(), cases[idx[0]].id, ranges.join(", "))
+        })
+        .collect()
 }
 
 fn case_from_item(l: &Loaded, item: &serde_json::Value) -> Result<Case> {

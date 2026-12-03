@@ -1,0 +1,28 @@
+schema = "mukoz.contract/1"
+id = "exp8.find_byte"
+boundary = "routine"
+
+[inputs]
+buf = { type = "bytes", max_len = 1024 }
+c = "bv8"
+
+[results]
+value = "bv64"
+
+[[ensures]]
+id = "in_bounds"
+expr = "ule(result.value, len(input.buf))"
+
+[[ensures]]
+id = "not_before"
+expr = "ite(ule(result.value, len(input.buf)), (forall i in bv64(0)..result.value: not (input.buf[i] == input.c)), true)"
+
+[[ensures]]
+id = "found_if_less"
+expr = "ite(ult(result.value, len(input.buf)), input.buf[result.value] == input.c, true)"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

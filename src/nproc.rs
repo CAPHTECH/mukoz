@@ -380,7 +380,7 @@ fn run_inner(exe: &[u8], contract: &Contract, binding: &Binding, case: &Case, wa
             size: 0,
             detail: format!("native-process: killed by signal {s}; the faulting access is not observed"),
         },
-        (None, Exit::Signal(s)) if s == libc::SIGILL => Stop::InvalidInstruction { pc_offset: "unknown (native)".into() },
+        (None, Exit::Signal(s)) if s == libc::SIGILL => Stop::InvalidInstruction { pc_offset: "unknown (native)".into(), word: None },
         (None, Exit::Signal(s)) => Stop::ForbiddenEffect { pc_offset: "unknown (native)".into(), effect: format!("killed by signal {s}") },
     };
     let process = ProcOut { exit_status, stdout, stderr, files, syscalls: Vec::new(), syscall_count: 0 };

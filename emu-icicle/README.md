@@ -20,7 +20,8 @@ The processor specifications in [sleigh/](sleigh/) are 38 files
 copied from the icicle-emu fork of Ghidra (commit
 `50230050fa58bd40d5a96cab9c167fc55bc92a76`, the commit icicle-emu's Dockerfile pins); two of
 them, `AARCH64base.sinc` (32-bit sign-extending byte/halfword loads) and `AARCH64neon.sinc`
-(`EOR3`), carry fixes that each file's header states. They are
+(`EOR3`; the vector-register zeroing of `UMINV`/`SMINV`/`UMAXV`/`SMAXV` and the 64-bit `CMEQ`
+forms, and `CMEQ` (zero)), carry fixes that each file's header states. They are
 licensed under the Apache License 2.0 ([sleigh/LICENSE](sleigh/LICENSE),
 [sleigh/NOTICE](sleigh/NOTICE)). They are embedded in the binary, so a binary distribution
 carries the Apache-2.0 license and the NOTICE: both are part of

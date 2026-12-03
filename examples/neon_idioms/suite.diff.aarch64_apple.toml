@@ -1,0 +1,25 @@
+schema = "mukoz.suite/1"
+id = "simd.neon_idiom.aarch64.apple.diff"
+contract = "contract.toml"
+binding = "binding.aarch64_apple.toml"
+executors = ["emulated", "native-routine"]
+
+# The artifact is given with --artifact (one per idiom).
+[generate]
+seed = "20261203-neon-idioms"
+random_cases = 48
+
+[generate.vars.src]
+len = "bv64(64)"
+values = [
+  "00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+  "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+  "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+  "807f01fe40bfc03f817e02fd41bec13e7f80fe01bf403fc07e81fd02be413ec1ff00ff00ff00ff00ff00ff00ff00ff00000102037f8081fe3f404142fcfdfeff",
+]
+
+[generate.vars.dst]
+len = "bv64(64)"
+
+[limits]
+instructions_per_case = 1000
