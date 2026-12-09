@@ -111,3 +111,37 @@ fn only_raw_aarch64_routines_are_optimized() {
     let (st, v) = mukoz(&["optimize", SUITE, "--store", store.to_str().unwrap()]);
     assert_eq!((st, v["errors"][0]["code"].clone()), (2, Value::from("USAGE")), "{v:#}");
 }
+
+#[test]
+fn optimize_skips_deletions_that_violate_sfi_profile() {
+    let dir = tempdir("sfi-opt");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ex = root().join("examples/add64");
+    let suite = dir.join("suite.sfi.toml");
+    std::fs::write(
+        &suite,
+        format!(
+            "schema = \"mukoz.suite/1\"\nid = \"opt.sfi.add64\"\ncontract = {:?}\nbinding = {:?}\n\n[artifact]\npath = {:?}\nsfi_profile = \"aarch64-leaf-v1\"\n\n[generate]\nboundary = \"none\"\nrandom_cases = 16\n",
+            ex.join("contract.toml"),
+            ex.join("binding.aarch64.toml"),
+            root().join(SEED),
+        ),
+    )
+    .unwrap();
+    let store = dir.join("store");
+    let out = dir.join("best.bin");
+    let (st, v) = mukoz(&[
+        "optimize",
+        suite.to_str().unwrap(),
+        "--artifact",
+        SEED,
+        "--out",
+        out.to_str().unwrap(),
+        "--store",
+        store.to_str().unwrap(),
+    ]);
+    assert_eq!(st, 0, "{v:#}");
+    assert_eq!(v["data"]["admission"], "ACCEPT_WITHIN_SCOPE");
+    assert_eq!(v["data"]["best_bytes"], 8);
+    assert_eq!(std::fs::read(&out).unwrap(), std::fs::read(root().join("fixtures/aarch64/add64.bin")).unwrap());
+}

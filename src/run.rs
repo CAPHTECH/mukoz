@@ -91,7 +91,11 @@ pub fn load(suite_path: &Path, artifact: Option<&Path>, module_overrides: &[(Str
             let entry_mod = sym.split_once('.').map(|(m, _)| m).unwrap_or_default();
             let path = used.iter().find(|(n, _)| n == entry_mod).map(|(_, p)| p.clone()).unwrap_or_default();
             let bytes = std::fs::read(&path).unwrap_or_default();
-            let digest = sha256_hex(img.parts.iter().map(|(n, d)| format!("{n}={d}\n")).collect::<String>().as_bytes());
+            let mut digest_in: String = img.parts.iter().map(|(n, d)| format!("{n}={d}\n")).collect();
+            if let Some(addr) = img.import_table_override {
+                digest_in.push_str(&format!("import_table=0x{addr:x}\n"));
+            }
+            let digest = sha256_hex(digest_in.as_bytes());
             (img, path, bytes, digest, used)
         }
         (Entry::ElfEntry, None) if binding.target.format == Format::Elf => {
@@ -1026,4 +1030,37 @@ pub fn replay(store: &Store, cx_id: &str, artifact: Option<&Path>) -> Result<ser
         "claims": claims.iter().map(|c| json!({ "property": c.property, "evaluation": c.eval, "reason": c.reason, "detail": c.detail })).collect::<Vec<_>>(),
         "recent_instructions": obs.recent,
     }))
+}
+
+pub(crate) fn platform_show(store: &Store) -> serde_json::Value {
+    let quals: serde_json::Map<String, serde_json::Value> =
+        ["x86_64", "aarch64"].iter().filter_map(|i| store.get_host(&format!("qualification-{i}")).map(|q| (i.to_string(), q))).collect();
+    json!({
+        "host": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+        "mukoz": EVALUATOR_VERSION,
+        "edition": crate::EDITION,
+        "probe": store.get_host("probe").unwrap_or(json!(null)),
+        "engine_qualification": quals,
+        "targets": {
+            "routine": ["x86_64/raw/sysv-x86_64/none", "aarch64/raw/aapcs64/none", "aarch64/raw/apple-arm64/none"],
+            "process": ["x86_64/raw/sysv-x86_64/linux", "x86_64/elf/sysv-x86_64/linux", "aarch64/raw/aapcs64/linux", "aarch64/elf/aapcs64/linux"],
+        },
+        "note": "`probe` is null until `mukoz platform probe` (or a check that needs it) ran with this store",
+    })
+}
+
+pub(crate) fn regressions_list(store: &Store, suite_path: &Path) -> Result<serde_json::Value> {
+    let suite = Suite::load(suite_path)?;
+    let c = Contract::load(&suite.contract_path)?;
+    let b = Binding::load(&suite.binding_path, &c, &emu::is_arg_or_result_reg)?;
+    let items = store.list_regressions(&c, &b.target.text)?;
+    Ok(json!({ "contract": c.id, "target": b.target.text, "total": items.len(), "items": items }))
+}
+
+pub(crate) fn regressions_prune(store: &Store, suite_path: &Path, id: &str) -> Result<serde_json::Value> {
+    let suite = Suite::load(suite_path)?;
+    let c = Contract::load(&suite.contract_path)?;
+    let b = Binding::load(&suite.binding_path, &c, &emu::is_arg_or_result_reg)?;
+    store.prune_regression(&c, &b.target.text, id)?;
+    Ok(json!({ "pruned": id, "logged_to": "regressions/prune-log.jsonl" }))
 }

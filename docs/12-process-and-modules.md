@@ -81,6 +81,8 @@ exists_as = "after.db_exists"  # whether it exists at exit
 
 ```toml
 schema = "mukoz.link/1"
+# Optional: override the import table address (default 0xf0000; e.g. 0x80000f0000 for native AArch64 on macOS)
+# import_table_addr = 0x80000f0000
 
 [[modules]]
 name = "main"
@@ -101,9 +103,10 @@ exports = { load = 0, save = 0x80 }
 ```
 
 - **Layout:** the i-th module is placed at `0x100000 + i × 0x100000` (AArch64: `0x80_0010_0000 + i × 0x100000`, ADR-26), read-only and executable (at most 16, each up to 1 MiB).
-- **Import table:** at `0xf0000` for both ISAs, 8 bytes per slot, holding absolute addresses in slot order (read-only, 512 slots). There is no relocation. Calls go through the table:
+- **Import table:** at `0xf0000` by default for both ISAs, 8 bytes per slot, holding absolute addresses in slot order (read-only, 512 slots). An optional `import_table_addr` in `mukoz.link/1` overrides this address (`>= 0x10000`, `addr + page_up(4096) <= 0x8000_0000_0000` so it stays in the lower user half on both x86-64 and AArch64, page-aligned, and outside the module range and reserved runtime memory); for example, `import_table_addr = 0x80000f0000` places the table above macOS `__PAGEZERO` so linked AArch64 images can also map natively on macOS. There is no relocation. Calls go through the table:
   - x86-64: `call qword ptr [0xf0000 + 8*k]` (`ff 14 25 <disp32>`)
-  - AArch64: `movz x16, #0xf, lsl #16` → `ldr x16, [x16, #8*k]` → `blr x16`
+  - AArch64 (default `0xf0000`): `movz x16, #0xf, lsl #16` → `ldr x16, [x16, #8*k]` → `blr x16`
+  - AArch64 (with `import_table_addr = 0x80000f0000`): `movz x16, #0x80, lsl #32` → `movk x16, #0xf, lsl #16` → `ldr x16, [x16, #8*k]` → `blr x16`
 - In the Binding, write `link = "link.toml"` and `[entry] kind = "symbol"`, `symbol = "main.start"`. It works for both routines and processes (for a process, raw only).
 - `--artifact <file>` replaces the entry module's file, and `--module <name>=<file>` replaces any module's file (repeatable).
 - A counterexample's location is shown as "module name + offset", such as `store+0x1c`.

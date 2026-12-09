@@ -83,7 +83,7 @@ Details are in chapter 12. The key points:
 
 ## 11.7 Building in modules
 
-- In `link.toml`, write the modules (file, exported symbols and offsets) and the import table (slot → symbol). Calls to other modules go through the table: on x86-64, `call qword ptr [0xf0000 + 8*k]`; on AArch64, `movz x16, #0xf, lsl #16; ldr x16, [x16, #8*k]; blr x16`.
+- In `link.toml`, write the modules (file, exported symbols and offsets) and the import table (slot → symbol). Calls to other modules go through the table (default `0xf0000`; optional `import_table_addr` overrides it, e.g. `0x80000f0000` for native macOS mapping): on x86-64, `call qword ptr [0xf0000 + 8*k]`; on AArch64, `movz x16, #0xf, lsl #16; ldr x16, [x16, #8*k]; blr x16` (or `movz x16, #0x80, lsl #32; movk x16, #0xf, lsl #16; ldr x16, [x16, #8*k]; blr x16` for `0x80000f0000`).
 - Build from the leaf modules and get each to ACCEPT with its own Suite before moving to the upper level. When checking an upper module, write the lower modules' Suites in `[monitors]`.
 - If an upper-level REJECT shows `link.<symbol>.ensures` / `.abi` violated, fix the **callee**; if `.requires` is violated, fix the **caller**. `detail.blame` says which.
 - Locations appear as `module-name+0x…`. With `--module <name>=<file>` you can swap in any module to try it.
