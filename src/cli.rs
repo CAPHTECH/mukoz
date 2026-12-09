@@ -1,7 +1,6 @@
 //! `mukoz` CLI (docs/07). Every command prints one JSON envelope.
 
-use crate::{emu, expr, host, image, optimize, qualify, run, sfi, show, silicon_probe, spec, store};
-use crate::EDITION;
+use crate::{expr, host, image, optimize, qualify, run, sfi, show, silicon_probe, spec, store};
 use crate::judge::Admission;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -177,14 +176,7 @@ pub fn main() -> i32 {
             }
         }
         ("regressions", 3) if a.pos[1] == "list" => {
-            let r = (|| -> anyhow::Result<serde_json::Value> {
-                let st = open_store(&a)?;
-                let suite = spec::Suite::load(Path::new(&a.pos[2]))?;
-                let c = spec::Contract::load(&suite.contract_path)?;
-                let b = spec::Binding::load(&suite.binding_path, &c, &emu::is_arg_or_result_reg)?;
-                let items = st.list_regressions(&c, &b.target.text)?;
-                Ok(json!({ "contract": c.id, "target": b.target.text, "total": items.len(), "items": items }))
-            })();
+            let r = open_store(&a).and_then(|st| run::regressions_list(&st, Path::new(&a.pos[2])));
             match r {
                 Ok(v) => {
                     emit("regressions list", true, v, vec![]);
@@ -197,11 +189,7 @@ pub fn main() -> i32 {
             let r = (|| -> anyhow::Result<serde_json::Value> {
                 let id = a.opt("--case").ok_or_else(|| anyhow::anyhow!("USAGE: --case <id> is required"))?;
                 let st = open_store(&a)?;
-                let suite = spec::Suite::load(Path::new(&a.pos[2]))?;
-                let c = spec::Contract::load(&suite.contract_path)?;
-                let b = spec::Binding::load(&suite.binding_path, &c, &emu::is_arg_or_result_reg)?;
-                st.prune_regression(&c, &b.target.text, id)?;
-                Ok(json!({ "pruned": id, "logged_to": "regressions/prune-log.jsonl" }))
+                run::regressions_prune(&st, Path::new(&a.pos[2]), id)
             })();
             match r {
                 Ok(v) => {
@@ -223,16 +211,11 @@ pub fn main() -> i32 {
             Err(e) => fail("platform probe", e, 4),
         },
         ("platform", 2) if a.pos[1] == "qualify" => {
-            let isa = match a.opt("--isa") {
-                Some("x86_64") => spec::Isa::X86_64,
-                Some("aarch64") => spec::Isa::Aarch64,
+            let isa = match a.opt("--isa").map(qualify::parse_isa) {
+                Some(Ok(isa)) => isa,
                 _ => return fail("platform qualify", anyhow::anyhow!("USAGE: --isa x86_64 | aarch64"), 2),
             };
-            match open_store(&a).and_then(|st| {
-                let q = qualify::qualify(isa)?;
-                st.put_host(&qualify::record_name(isa), &q)?;
-                Ok(q)
-            }) {
+            match open_store(&a).and_then(|st| qualify::qualify_and_store(isa, &st)) {
                 Ok(q) => {
                     let ok = q["passed"] == json!(true);
                     emit("platform qualify", true, q, vec![]);
@@ -243,25 +226,7 @@ pub fn main() -> i32 {
         }
         ("platform", 2) if a.pos[1] == "show" => match open_store(&a) {
             Ok(st) => {
-                let quals: serde_json::Map<String, serde_json::Value> =
-                    ["x86_64", "aarch64"].iter().filter_map(|i| st.get_host(&format!("qualification-{i}")).map(|q| (i.to_string(), q))).collect();
-                emit(
-                    "platform show",
-                    true,
-                    json!({
-                        "host": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
-                        "mukoz": run::EVALUATOR_VERSION,
-                        "edition": EDITION,
-                        "probe": st.get_host("probe").unwrap_or(json!(null)),
-                        "engine_qualification": quals,
-                        "targets": {
-                            "routine": ["x86_64/raw/sysv-x86_64/none", "aarch64/raw/aapcs64/none", "aarch64/raw/apple-arm64/none"],
-                            "process": ["x86_64/raw/sysv-x86_64/linux", "x86_64/elf/sysv-x86_64/linux", "aarch64/raw/aapcs64/linux", "aarch64/elf/aapcs64/linux"],
-                        },
-                        "note": "`probe` is null until `mukoz platform probe` (or a check that needs it) ran with this store",
-                    }),
-                    vec![],
-                );
+                emit("platform show", true, run::platform_show(&st), vec![]);
                 0
             }
             Err(e) => fail("platform show", e, 4),
@@ -318,7 +283,7 @@ pub fn main() -> i32 {
 }
 
 /// Static examination only: nothing is executed (docs/07 7.2).
-fn inspect(p: &Path, b: &[u8]) -> serde_json::Value {
+pub(crate) fn inspect(p: &Path, b: &[u8]) -> serde_json::Value {
     let mut v = json!({
         "path": p.display().to_string(),
         "bytes": b.len(),

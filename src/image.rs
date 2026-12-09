@@ -49,9 +49,9 @@ const X86_64_LAYOUT: Layout = Layout {
 /// mappings only from 0x80_0000_0000 up, and its pages are 16 KiB. Every aarch64 target uses this
 /// layout, emulated included (ELF and Mach-O processes keep their own segment addresses). The
 /// sentinel page is within ±128 MiB of every linked module, so the native launch code reaches the
-/// entry with a direct `b` (no register is free to hold it). The import table stays at 0xf0000:
-/// linked modules reach it with `movz x16, #0xf, lsl #16` (docs/12 §12.3), so a linked image that
-/// imports cannot be mapped natively on macOS (setup error, nothing runs).
+/// entry with a direct `b` (no register is free to hold it). The default import table stays at
+/// 0xf0000 (`movz x16, #0xf, lsl #16`, docs/12 §12.3); a `mukoz.link/1` file can override it with
+/// `import_table_addr` (e.g. `0x80_000f_0000`) so linked images can also be mapped natively on macOS.
 const A64: u64 = 0x80_0000_0000;
 const AARCH64_LAYOUT: Layout = Layout {
     page: 0x4000,
@@ -148,6 +148,8 @@ pub struct Image {
     pub monitors: Vec<Monitor>,
     /// Digests of every file that went into the image (module name, sha256).
     pub parts: Vec<(String, String)>,
+    /// Explicit `import_table_addr` from `mukoz.link/1` when overridden (included in artifact digest).
+    pub import_table_override: Option<u64>,
     /// Mach-O LC_MAIN: the entry is a C `main(argc, argv, envp, apple)` whose return value is
     /// the exit status (the emulator calls it with the return sentinel as its return address).
     pub main_call: bool,
@@ -204,6 +206,7 @@ impl Image {
             modules: vec![Module { name: String::new(), base, size: len }],
             monitors: Vec::new(),
             parts: Vec::new(),
+            import_table_override: None,
             main_call: false,
         })
     }
@@ -279,7 +282,7 @@ impl Image {
         if !code_ranges.iter().any(|(lo, hi)| entry >= *lo && entry < *hi) {
             bail!("FORMAT_MISMATCH: ELF entry 0x{entry:x} is not in an executable segment");
         }
-        Ok(Image { segments, entry, code_ranges, modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), main_call: false })
+        Ok(Image { segments, entry, code_ranges, modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), import_table_override: None, main_call: false })
     }
 }
 
@@ -321,7 +324,7 @@ impl Image {
             }
         }
         let entry = u64::from_le_bytes(bytes[24..32].try_into()?);
-        Ok(Image { segments: Vec::new(), entry, code_ranges: Vec::new(), modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), main_call: false })
+        Ok(Image { segments: Vec::new(), entry, code_ranges: Vec::new(), modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), import_table_override: None, main_call: false })
     }
 
     /// 64-bit Mach-O MH_EXECUTE, loaded at its own addresses (no slide). LC_MAIN or
@@ -446,7 +449,7 @@ impl Image {
         if !code_ranges.iter().any(|(lo, hi)| entry >= *lo && entry < *hi) {
             bail!("FORMAT_MISMATCH: Mach-O entry 0x{entry:x} is not in an executable segment");
         }
-        Ok(Image { segments, entry, code_ranges, modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), main_call })
+        Ok(Image { segments, entry, code_ranges, modules: vec![Module { name: String::new(), base: 0, size: u64::MAX >> 1 }], monitors: Vec::new(), parts: Vec::new(), import_table_override: None, main_call })
     }
 }
 
@@ -562,6 +565,8 @@ impl Image {
 #[serde(deny_unknown_fields)]
 struct LinkFile {
     schema: String,
+    #[serde(default)]
+    import_table_addr: Option<u64>,
     modules: Vec<ModuleFile>,
     #[serde(default)]
     imports: BTreeMap<String, String>,
@@ -589,6 +594,32 @@ fn valid_name(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !s.starts_with(|c: char| c.is_ascii_digit())
 }
 
+fn resolve_import_table_addr(explicit: Option<u64>, l: &Layout) -> Result<u64> {
+    const USER_ADDR_MAX: u64 = 1 << 47;
+    let Some(addr) = explicit else {
+        return Ok(l.import_table);
+    };
+    if addr < 0x1_0000 {
+        bail!("LINK_ERROR: import_table_addr 0x{addr:x} must be >= 0x10000");
+    }
+    if !addr.is_multiple_of(l.page) {
+        bail!("LINK_ERROR: import_table_addr 0x{addr:x} is not a multiple of page size 0x{:x}", l.page);
+    }
+    let span = l.page_up(IMPORT_SLOTS * 8);
+    let end = addr.checked_add(span).ok_or_else(|| anyhow!("LINK_ERROR: import_table_addr 0x{addr:x} wraps the address space"))?;
+    if end > USER_ADDR_MAX {
+        bail!("LINK_ERROR: import_table_addr [0x{addr:x}, 0x{end:x}) exceeds user address limit 0x{USER_ADDR_MAX:x}");
+    }
+    let mod_hi = l.code_base + MAX_MODULES as u64 * MODULE_STRIDE;
+    if addr < mod_hi && end > l.code_base {
+        bail!("LINK_ERROR: import_table_addr [0x{addr:x}, 0x{end:x}) overlaps module range [0x{:x}, 0x{mod_hi:x})", l.code_base);
+    }
+    if (addr < l.reserved_hi && end > l.reserved_lo) || (addr < l.data_base + l.page && end > l.data_base) {
+        bail!("LINK_ERROR: import_table_addr [0x{addr:x}, 0x{end:x}) overlaps reserved runtime memory");
+    }
+    Ok(addr)
+}
+
 /// Load a link file: map modules, fill the import table, prepare monitors.
 /// Returns the image and the path of every module file actually used.
 pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_regs: &dyn Fn(Isa, &str) -> bool) -> Result<(Image, Vec<(String, PathBuf)>)> {
@@ -600,6 +631,7 @@ pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_r
     if f.modules.is_empty() || f.modules.len() > MAX_MODULES {
         bail!("LINK_ERROR: a link file needs 1..={MAX_MODULES} modules");
     }
+    let import_table_addr = resolve_import_table_addr(f.import_table_addr, layout(isa))?;
     let dir = path.parent().unwrap_or(Path::new("."));
     let (entry_mod, entry_sym) = entry_symbol.split_once('.').ok_or_else(|| anyhow!("LINK_ERROR: entry symbol `{entry_symbol}` must be `module.symbol`"))?;
     let mut segments = Vec::new();
@@ -651,7 +683,7 @@ pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_r
         max_slot = max_slot.max(k + 1);
     }
     if !f.imports.is_empty() {
-        segments.push(Segment { addr: layout(isa).import_table, mem_size: IMPORT_SLOTS * 8, data: table, read: true, write: false, exec: false, label: "import table (read-only)".into() });
+        segments.push(Segment { addr: import_table_addr, mem_size: IMPORT_SLOTS * 8, data: table, read: true, write: false, exec: false, label: "import table (read-only)".into() });
     }
     let entry = *symbols.get(entry_symbol).ok_or_else(|| anyhow!("LINK_ERROR: entry symbol `{entry_symbol}` is not exported (module `{entry_mod}`, symbol `{entry_sym}`)"))?;
     let mut monitors = Vec::new();
@@ -666,7 +698,7 @@ pub fn link(path: &Path, entry_symbol: &str, isa: Isa, opts: &LinkOptions, isa_r
         monitors.push(plan_monitor(sym, addr, contract, binding)?);
     }
     let _ = max_slot;
-    Ok((Image { segments, entry, code_ranges, modules, monitors, parts, main_call: false }, used))
+    Ok((Image { segments, entry, code_ranges, modules, monitors, parts, import_table_override: f.import_table_addr, main_call: false }, used))
 }
 
 /// Work out how to recover the callee's contract values from registers and memory at the call.
@@ -756,4 +788,36 @@ fn plan_monitor(sym: &str, addr: u64, contract: Contract, binding: Binding) -> R
         }
     }
     Ok(Monitor { symbol: sym.to_string(), addr, contract, binding, args, regions })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resolve_import_table_addr_defaults_and_validates() {
+        let a64 = layout(Isa::Aarch64);
+        assert_eq!(resolve_import_table_addr(None, a64).unwrap(), a64.import_table);
+        assert_eq!(resolve_import_table_addr(Some(0x80_000f_0000), a64).unwrap(), 0x80_000f_0000);
+        assert!(resolve_import_table_addr(Some(0), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x4000), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x80_000f_0004), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x80_0010_0000), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x80_0400_0000), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x8000_0000_0000), a64).is_err());
+        assert!(resolve_import_table_addr(Some(0x7000_0000_0000_0000), a64).is_err());
+        assert!(resolve_import_table_addr(Some(u64::MAX - 0x3fff), a64).is_err());
+
+        let x64 = layout(Isa::X86_64);
+        assert_eq!(resolve_import_table_addr(None, x64).unwrap(), x64.import_table);
+        assert_eq!(resolve_import_table_addr(Some(0x000f_0000), x64).unwrap(), 0x000f_0000);
+        assert_eq!(resolve_import_table_addr(Some(0x000e_0000), x64).unwrap(), 0x000e_0000);
+        assert!(resolve_import_table_addr(Some(0), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x1000), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x000f_0800), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x0010_0000), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x0dea_0000), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x1000_0000), x64).is_err());
+        assert!(resolve_import_table_addr(Some(0x8000_0000_0000), x64).is_err());
+    }
 }

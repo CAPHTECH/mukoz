@@ -27,10 +27,10 @@ impl Drop for Scratch {
 pub fn optimize(suite: &Path, seed: &Path, budget: usize, out: Option<&Path>, store: &Store) -> Result<serde_json::Value> {
     let l = run::load(suite, Some(seed), &[])?;
     let b = &l.binding;
-    if b.target.isa != Isa::Aarch64 || b.target.format != Format::Raw || b.link.is_some() || !matches!(b.entry, Entry::Offset(0)) || !b.code_regions.is_empty() {
-        bail!("UNSUPPORTED_FEATURE: optimize needs a raw aarch64 routine entered at offset 0, without a link file or code regions (target {})", b.target.text);
+    if b.target.isa != Isa::Aarch64 || b.target.format != Format::Raw || b.link.is_some() || !matches!(b.entry, Entry::Offset(0)) || !b.code_regions.is_empty() || !b.patches.is_empty() || l.suite.base_slot.is_some() {
+        bail!("UNSUPPORTED_FEATURE: optimize needs a raw aarch64 routine entered at offset 0, without a link file, code regions, [[patch]], or [artifact] slot (target {})", b.target.text);
     }
-    if l.artifact.len() % 4 != 0 {
+    if !l.artifact.len().is_multiple_of(4) {
         bail!("UNSUPPORTED_FEATURE: the seed is {} bytes, not whole 4-byte words", l.artifact.len());
     }
     let words: Vec<&[u8]> = l.artifact.chunks(4).collect();
@@ -49,8 +49,13 @@ pub fn optimize(suite: &Path, seed: &Path, budget: usize, out: Option<&Path>, st
         }
         let st = Store::open(&scratch.0.join("store"))?;
         std::fs::write(&candidate, code)?;
-        let (_, adm) = run::check(&CheckOpts { policy: None, suite, artifact: Some(&candidate), modules: &[], fail_fast: true, store: &st })?;
-        Ok(adm == Admission::AcceptWithinScope)
+        match run::check(&CheckOpts { policy: None, suite, artifact: Some(&candidate), modules: &[], fail_fast: true, store: &st }) {
+            Ok((_, adm)) => Ok(adm == Admission::AcceptWithinScope),
+            // A trial deletion (e.g., removing the trailing RET) may fail `[artifact] sfi_profile`;
+            // keep the word and continue searching rather than aborting.
+            Err(e) if format!("{e:#}").starts_with("SFI_VIOLATION:") => Ok(false),
+            Err(e) => Err(e),
+        }
     };
     let assemble = |kept: &[usize]| kept.iter().flat_map(|&i| words[i].iter().copied()).collect::<Vec<u8>>();
     if !accepts(&l.artifact, &mut checks)? {

@@ -33,8 +33,22 @@ fn isa_name(isa: Isa) -> &'static str {
     }
 }
 
+pub fn parse_isa(isa: &str) -> Result<Isa> {
+    match isa {
+        "x86_64" => Ok(Isa::X86_64),
+        "aarch64" => Ok(Isa::Aarch64),
+        _ => anyhow::bail!("USAGE: --isa x86_64 | aarch64"),
+    }
+}
+
 pub fn record_name(isa: Isa) -> String {
     format!("qualification-{}", isa_name(isa))
+}
+
+pub fn qualify_and_store(isa: Isa, store: &Store) -> Result<J> {
+    let q = qualify(isa)?;
+    store.put_host(&record_name(isa), &q)?;
+    Ok(q)
 }
 
 fn harness(isa: Isa) -> Result<(Contract, Binding)> {

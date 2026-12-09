@@ -18,7 +18,7 @@ All ten approaches have a deliverable and dedicated tests, in one test file per 
 | ② | Encoding freedom | Suite `[artifact] max_bytes` (`ARTIFACT_TOO_LARGE`) and `sfi_profile = "aarch64-leaf-nopad-v1"` (no NOP / BTI padding), both checked at load | `tests/artifact_checks.rs` (5 of 10) | Mac [V] |
 | ③ | Overlap / polyglot | No `src/` change. One polyglot file passes both existing add64 suites; a jump into the middle of an instruction executes as written | `tests/polyglot.rs` (3) | Mac [V] |
 | ④ | Silicon probing | `mukoz probe-silicon` (built-in set or `--spec`, policy-gated, stored as `host/silicon-probe.json`) | `tests/probe_silicon.rs` (2 macOS + 1 other hosts) | Mac [V]; the non-macOS test [U] |
-| ⑤ | Toolchain-free in-process | Library target (`src/lib.rs`, `mukoz::cli`, `mukoz::api::check`). No `inprocess` feature, no C ABI (D3) | `tests/api.rs` (3: CLI parity, error parity, non-gating bench) | Mac [V] |
+| ⑤ | Toolchain-free in-process | Library target (`src/lib.rs`, `mukoz::cli`, `mukoz::api::{check, check_with_options, ...}`). No `inprocess` feature, no C ABI (D3) | `tests/api.rs` (6: CLI/option parity, error parity, loop/platform/SFI/optimize parity, non-gating bench) | Mac [V] |
 | ⑥ | Data-in-instruction / patching | A MOVZ/MOVK table fixture (no code change), plus Binding `[[patch]]` (`aarch64_add_imm12`, `aarch64_movz_movk64`, `aarch64_b_imm26`, `u32_le`, `u64_le`) bound to contract inputs. A per-case patched image is shared by the emulated and native executors | `tests/patch.rs` (6), `src/patch.rs` unit tests (4) | Mac [V]; native-routine with `[[patch]]` runs on Linux x86-64 only [U] |
 | ⑦ | Fixed-slot surgery | Static slot diff: Suite `[artifact] base` + `slot = { offset, len }` (`SLOT_MISMATCH`) | `tests/artifact_checks.rs` (5 of 10) | Mac [V] |
 | ⑧ | Binary-space superoptimisation | `mukoz optimize`: deletion-only greedy search with a scratch store. It writes `--out` only when the final check against the user's store accepts | `tests/optimize.rs` (5) | Mac [V] |
@@ -90,7 +90,7 @@ Pillar A (macOS aarch64 native-routine) is the basis for ① hardware, ④ and t
 
 | Item | Planned | Implemented | Reason |
 |---|---|---|---|
-| aarch64 import table | shifted with the layout | stays at `0xf0000` | `examples/link_sum3/sum3_a64.bin` and docs/12 §12.3 address it directly. Shifting it broke `link_monitors_assign_blame` and the security matrix. A linked aarch64 image with imports gets a setup error natively on macOS (fail-closed) |
+| aarch64 import table | shifted with the layout | stays at `0xf0000` by default; optional `import_table_addr` override (ADR-34) | `examples/link_sum3/sum3_a64.bin` and docs/12 §12.3 address `0xf0000` directly. Keeping `0xf0000` as default preserves backwards compatibility; setting `import_table_addr = 0x80000f0000` enables native macOS mapping |
 | Native stub on macOS | x18-based entry/exit (review §3.1) | position-independent stub copied into the sentinel page; x18 unused | macOS zeroes x18 on interrupts: the x18 design crashed in about 1 in 500 cases |
 | Native targets on macOS | apple-arm64 and possibly aapcs64 | apple-arm64 only | aapcs64 code may use x18, which macOS does not preserve |
 | Native-only apple runs | — | `machine.abi.reserved` NOT_EVALUATED, so native-only suites HOLD; the differential (emulated + native) can ACCEPT | Native execution cannot observe x18; claiming it would over-claim |

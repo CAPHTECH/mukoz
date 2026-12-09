@@ -142,9 +142,18 @@ Limits can be lowered further by Policy. They cannot be raised during a run. If 
 
 ## 7.7 Library
 
-Mukoz is also a Rust library (ADR-29). `src/lib.rs` declares `mukoz::cli` (`cli::main()` returns the exit status; `src/main.rs` only calls it) and `mukoz::api`, a narrow surface for Rust programs that call `check` in one process and reuse the persistent emulator worker. Every other module is private to the crate. The checks still run the emulator as a separate program (chapter 03 §3.3); there is no in-process emulator and no C ABI.
+Mukoz is also a Rust library (ADR-29). `src/lib.rs` declares `mukoz::cli` (`cli::main()` returns the exit status; `src/main.rs` only calls it) and `mukoz::api`, a narrow surface for Rust programs that call Mukoz operations in one process and reuse the persistent emulator worker. Every other module is private to the crate. The checks still run the emulator as a separate program (chapter 03 §3.3); there is no in-process emulator and no C ABI.
 
-`mukoz::api::check(suite: &Path, artifact: Option<&Path>, store: &Path) -> anyhow::Result<serde_json::Value>` returns the same `data` object that `mukoz check` prints and exposes no Mukoz types. The emulator program is found as for the CLI: `$MUKOZ_EMU`, else `mukoz-emu-icicle` next to the running executable, else on PATH (chapter 03 §3.3), so a library caller whose executable lives elsewhere sets `MUKOZ_EMU`. Measured on one Apple M4 Max (release, 200 warm calls in one process, not a guarantee): 1 case p50 0.34 ms, max 0.62 ms; 4 cases p50 0.55 ms, max 0.79 ms.
+Every function in `mukoz::api` accepts only standard Rust / `std::path::Path` / slice inputs (plus `CheckOptions<'_>`), returns `anyhow::Result<serde_json::Value>` containing the same `data` object that the CLI prints, and exposes no internal Mukoz types:
+
+- `check(suite, artifact, store)` and `check_with_options(suite, artifact, store, &CheckOptions { policy, modules, fail_fast })` — full parity with `mukoz check`, including `--policy`, `--module`, and `--fail-fast`.
+- `show(id, page, disasm, store)`, `shrink(counterexample_id, budget, store)`, `replay(counterexample_id, artifact, store)` — counterexample navigation, shrinking, and replay.
+- `inspect(path)`, `regressions_list(suite, store)`, `regressions_prune(suite, case_id, store)` — static inspection and regression-case management.
+- `platform_probe(store)`, `platform_qualify(isa, store)`, `platform_show(store)` — host capability probing, ISA engine qualification, and platform status.
+- `sfi_check(path, profile)`, `sfi_check_bytes(code, profile)`, `sfi_export(profile)` — AArch64 instruction-subset policy checking (on a file or in-memory bytes) and allowlist export.
+- `optimize(suite, seed, budget, out, store)`, `probe_silicon(spec, policy, store)` — binary-space deletion search and policy-gated silicon probing.
+
+The emulator program is found as for the CLI: `$MUKOZ_EMU`, else `mukoz-emu-icicle` next to the running executable, else on PATH (chapter 03 §3.3), so a library caller whose executable lives elsewhere sets `MUKOZ_EMU`. Measured on one Apple M4 Max (release, 200 warm calls in one process, not a guarantee): 1 case p50 0.34 ms, max 0.62 ms; 4 cases p50 0.55 ms, max 0.79 ms.
 
 ## 7.8 Compatibility
 

@@ -324,16 +324,15 @@ pub fn check_bytes(code: &[u8], profile: &str) -> Result<()> {
     }
 }
 
-/// `mukoz sfi check`: `data.allowed` is true when every word of the file is admitted by `profile`.
-pub fn check_file(path: &Path, profile: &str) -> Result<serde_json::Value> {
-    let code = std::fs::read(path)?;
-    let found = violations(&code, profile)?;
+/// `mukoz sfi check` report for in-memory bytes (`path` is `None`) or a file on disk (`Some(path)`).
+pub fn check_bytes_report(path: Option<&Path>, code: &[u8], profile: &str) -> Result<serde_json::Value> {
+    let found = violations(code, profile)?;
     Ok(json!({
-        "path": path.display().to_string(),
+        "path": path.map(|p| p.display().to_string()),
         "allowed": found.is_empty(),
         "profile": profile,
         "policy_digest": policy_digest(&policy(profile)?),
-        "sha256": crate::spec::sha256_hex(&code),
+        "sha256": crate::spec::sha256_hex(code),
         "words": code.len() / 4,
         "violations": found.iter().map(|v| json!({
             "offset": format!("{:#x}", v.offset),
@@ -342,6 +341,12 @@ pub fn check_file(path: &Path, profile: &str) -> Result<serde_json::Value> {
         })).collect::<Vec<_>>(),
         "scope": SCOPE,
     }))
+}
+
+/// `mukoz sfi check`: `data.allowed` is true when every word of the file is admitted by `profile`.
+pub fn check_file(path: &Path, profile: &str) -> Result<serde_json::Value> {
+    let code = std::fs::read(path)?;
+    check_bytes_report(Some(path), &code, profile)
 }
 
 /// `mukoz sfi export`: the profile's allowlist table as canonical JSON, with its sha256.
