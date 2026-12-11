@@ -1,0 +1,21 @@
+# A counter that must change but is not in `modifies`: the ensures contradicts the frame claim
+# `counter.bump/frame.count` at every case (review of ADR-35: frame claims end to end).
+schema = "mukoz.contract/1"
+id = "counter.bump"
+boundary = "routine"
+
+[inputs]
+n = "bv64"
+
+[state]
+count = "bv64"
+
+[[ensures]]
+id = "changes_count"
+expr = "after.count != before.count"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

@@ -343,3 +343,25 @@ fn regression_cases_are_stable_across_runs() {
     let violated = first["data"]["claims"].as_array().unwrap().iter().filter(|c| c["evaluation"] == "VIOLATED").count();
     assert_eq!(first["data"]["findings"].as_array().unwrap().len(), violated);
 }
+
+/// An ensures named `frame.<state>` had the property name `<contract>/frame.<state>` of the frame claim
+/// and hid it: an artifact that changes state outside `modifies` got ACCEPT_WITHIN_SCOPE. The id is refused.
+#[test]
+fn an_ensures_cannot_take_the_name_of_a_frame_claim() {
+    let d = tempdir("frame");
+    let ex = root().join("examples/checked_inc");
+    for f in ["contract.toml", "binding.aarch64.toml"] {
+        std::fs::copy(ex.join(f), d.join(f)).unwrap();
+    }
+    let suite = std::fs::read_to_string(ex.join("suite.aarch64.toml")).unwrap().replace("../../fixtures", root().join("fixtures").to_str().unwrap());
+    std::fs::write(d.join("suite.toml"), suite).unwrap();
+    let (suite, contract) = (d.join("suite.toml"), d.join("contract.toml"));
+    // `count` is no longer modifiable: the frame claim rejects the increment.
+    edit(&contract, "modifies = [\"count\"]\n", "");
+    let v = check(&suite, &tempdir("frame-store"), &[]);
+    assert_eq!(assessment(&v)["admission"], "REJECT", "{v:#}");
+    assert!(v["data"]["findings"].as_array().unwrap().iter().any(|f| f["property"] == "counter.checked_inc/frame.count"), "{v:#}");
+    edit(&contract, "[effects]", "[[ensures]]\nid = \"frame.count\"\nexpr = \"true\"\n\n[effects]");
+    let v = check(&suite, &tempdir("frame-store"), &[]);
+    assert_eq!(error_code(&v), "CONTRACT_GAP", "{v:#}");
+}

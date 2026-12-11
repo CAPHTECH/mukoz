@@ -47,6 +47,15 @@ pub fn check_with_options(
     Ok(crate::run::check(&o)?.0)
 }
 
+/// `mukoz consistency <suite> [--store <store>]`: whether the contract's claims contradict each other
+/// at a planned case (`data.verdict`: `CONTRADICTION`, certified; `NO_CONTRADICTION_FOUND`; `UNDECIDED`).
+/// Runs nothing; without `store` nothing is written. The SAT solver and proof checker are found
+/// through `$MUKOZ_SAT_SOLVER` / `$MUKOZ_DRAT_CHECKER`, else next to the running executable, else on PATH.
+pub fn consistency(suite: &Path, store: Option<&Path>) -> anyhow::Result<serde_json::Value> {
+    let st = store.map(crate::store::Store::open).transpose()?;
+    crate::consistency::consistency(suite, st.as_ref())
+}
+
 /// `mukoz show <id> [--page <n>] [--disasm] --store <store>`: retrieve a stored run, finding, or
 /// counterexample with lists paged to 32 items.
 pub fn show(id: &str, page: Option<usize>, disasm: bool, store: &Path) -> anyhow::Result<serde_json::Value> {

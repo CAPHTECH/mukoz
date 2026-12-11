@@ -135,7 +135,7 @@ allow = []
 kind = "must_return"
 ```
 
-`modifies` is a top-level key, so in TOML it must come before any table heading. For state not listed in `modifies`, a claim that the state at the end equals the state at the start is generated automatically (`frame`).
+`modifies` is a top-level key, so in TOML it must come before any table heading. For state not listed in `modifies`, a claim that the state at the end equals the state at the start is generated automatically (`frame`), with the property name `<contract id>/frame.<state>`. An ensures id starting with `frame.` is therefore reserved and refused (`CONTRACT_GAP`).
 
 ### Example 3: stateful counter (failure path stated explicitly)
 
@@ -419,6 +419,7 @@ When the AI repeats generation and checking, counterexamples are accumulated **b
 | Required information is missing (type, completion condition, etc.) | `CONTRACT_GAP` |
 | Types do not match | `CONTRACT_TYPE_ERROR` |
 | The generator cannot produce cases that satisfy the precondition | `VACUOUS_SCOPE` (not asserted to be a logical contradiction) |
+| The ensures and frame claims cannot all hold at some planned case (no `result.*` / `after.*` values satisfy them) | `check` does not assert this. At that case no observation makes every ensures and frame claim true, and `check` plans the same case, so no artifact gets ACCEPT_WITHIN_SCOPE from that Suite (REJECT or HOLD). `mukoz consistency` reports it as `CONTRADICTION` with the case, a minimal set of conflicting claims and a checked UNSAT certificate (ADR-35, chapter 07 §7.2); `NO_CONTRADICTION_FOUND` and `UNDECIDED` assert nothing |
 | The variables of the Binding and the Contract do not correspond | `BINDING_MISMATCH` |
 
 ## 4.10 Implementation status (Mukoz 0.1.0; the process boundary and module splitting are in chapter 12)

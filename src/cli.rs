@@ -1,12 +1,13 @@
 //! `mukoz` CLI (docs/07). Every command prints one JSON envelope.
 
-use crate::{expr, host, image, optimize, qualify, run, sfi, show, silicon_probe, spec, store};
+use crate::{consistency, expr, host, image, optimize, qualify, run, sfi, show, silicon_probe, spec, store};
 use crate::judge::Admission;
 use serde_json::json;
 use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage:
   mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]... [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
+  mukoz consistency <suite.toml> [--gate] [--store <dir>]   (certified contradictions between contract claims)
   mukoz show <id> [--page <n>] [--disasm] [--store <dir>]
   mukoz shrink <counterexample-id> [--budget <executions>] [--store <dir>]
   mukoz replay <counterexample-id> [--artifact <file>] [--store <dir>]
@@ -132,6 +133,25 @@ pub fn main() -> i32 {
                     }
                 }
                 Err(e) => fail("check", e, 2),
+            }
+        }
+        ("consistency", 2) => {
+            // Read-only unless --store is given: then the result and its certificate are stored.
+            let st = match a.opt("--store").map(|p| store::Store::open(Path::new(p))).transpose() {
+                Ok(s) => s,
+                Err(e) => return fail("consistency", e, 4),
+            };
+            match consistency::consistency(Path::new(&a.pos[1]), st.as_ref()) {
+                Ok(data) => {
+                    let code = match (a.flag("--gate"), data["verdict"].as_str()) {
+                        (false, _) | (true, Some("NO_CONTRADICTION_FOUND")) => 0,
+                        (true, Some("CONTRADICTION")) => 11,
+                        _ => 10,
+                    };
+                    emit("consistency", true, data, vec![]);
+                    code
+                }
+                Err(e) => fail("consistency", e, 2),
             }
         }
         ("show", 2) => match open_store(&a).and_then(|s| {

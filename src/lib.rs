@@ -6,7 +6,9 @@
 mod enterprise;
 
 pub mod api;
+mod bitblast;
 pub mod cli;
+mod consistency;
 mod emu;
 mod expr;
 mod host;

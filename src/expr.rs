@@ -958,7 +958,26 @@ fn explain(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, out: &mut 
 
 pub(crate) type Trace = Option<Vec<(String, String)>>;
 
+thread_local! {
+    /// Expression nodes this thread may still evaluate; unlimited except inside [`with_step_budget`].
+    static STEPS: std::cell::Cell<u64> = const { std::cell::Cell::new(u64::MAX) };
+}
+
+/// Run `f` with at most `steps` expression nodes evaluated on this thread (an evaluation past that
+/// is an error); also whether the budget ran out.
+pub(crate) fn with_step_budget<T>(steps: u64, f: impl FnOnce() -> T) -> (T, bool) {
+    let outer = STEPS.replace(steps);
+    let r = f();
+    let left = STEPS.replace(outer);
+    (r, left == 0)
+}
+
 pub(crate) fn ev(e: &Expr, cx: &EvalCtx, locals: &mut Vec<(String, Value)>, tr: &mut Trace) -> Result<Value, String> {
+    let left = STEPS.get();
+    if left == 0 {
+        return Err("evaluation step budget exhausted".into());
+    }
+    STEPS.set(left - 1);
     let v = ev_inner(e, cx, locals, tr)?;
     if let Some(t) = tr.as_mut() {
         if !matches!(e, Expr::Lit(_) | Expr::Int(_)) && t.len() < 4096 {

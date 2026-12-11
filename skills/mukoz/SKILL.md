@@ -15,7 +15,7 @@ Mukoz checks executable artifacts (raw machine-code routines, static ELF/Mach-O 
    # For Enterprise features (IEEE-754 builtins incl. f32_to_f16, fold, coverage, and I8MM SMMLA/USMMLA/UMMLA SLEIGH):
    cargo build --release --locked -p mukoz -p mukoz-emu-icicle --features enterprise
    ```
-   `mukoz` runs `mukoz-emu-icicle` (resolved via `$MUKOZ_EMU`, sibling directory next to the executable, or `PATH`) as an isolated child process. `mukoz` reads `MUKOZ_EMU` and `MUKOZ_PROBE_DEBUG` only; there is no `MUKOZ_NO_FALLBACK` (unsupported instructions and features always fail closed to `HOLD`).
+   `mukoz` runs `mukoz-emu-icicle` (resolved via `$MUKOZ_EMU`, sibling directory next to the executable, or `PATH`) as an isolated child process. `mukoz` reads `MUKOZ_EMU`, `MUKOZ_SAT_SOLVER`, `MUKOZ_DRAT_CHECKER` (programs of `consistency`) and `MUKOZ_PROBE_DEBUG` only; there is no `MUKOZ_NO_FALLBACK` (unsupported instructions and features always fail closed to `HOLD`).
 2. **Never confuse `ok: true` with passing:**
    - Read `data.assessment.admission`:
      - `ACCEPT_WITHIN_SCOPE`: no property failed on the enumerated scope; still read `scope` and `limitations`.
@@ -45,6 +45,7 @@ Keep reusing the same `--store` directory so earlier counterexamples (`reg-...`)
 
 ```text
 mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]... [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
+mukoz consistency <suite.toml> [--gate] [--store <dir>]
 mukoz show <id> [--page <n>] [--disasm] [--store <dir>]
 mukoz shrink <counterexample-id> [--budget <executions>] [--store <dir>]
 mukoz replay <counterexample-id> [--artifact <file>] [--store <dir>]
