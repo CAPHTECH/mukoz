@@ -155,18 +155,27 @@ fn solve(t: &Tools, cnf: &str, proof: Option<&Path>, deadline: Instant) -> Resul
 }
 
 /// Re-solve `cnf` with a proof and have the checker verify it against the same bytes: the proof.
+/// The checker reads a copy of exactly the bytes returned (stored and hashed), not the solver's file.
 fn certify(t: &Tools, cnf: &str, deadline: Instant) -> Result<Vec<u8>, Undecided> {
     let proof = t.dir.join("proof.drat");
     let _ = std::fs::remove_file(&proof);
     if let Answer::Sat(_) = solve(t, cnf, Some(&proof), deadline)? {
         return Err(("SOLVER_ERROR", "the solver called the refuted claims satisfiable when asked for a proof".into()));
     }
-    let size = std::fs::metadata(&proof).map_err(|e| ("SOLVER_ERROR", format!("no proof file: {e}")))?.len();
-    if size > MAX_PROOF_BYTES {
-        return Err(("PROOF_LIMIT", format!("the proof has {size} bytes, more than {MAX_PROOF_BYTES}")));
+    let mut bytes = Vec::new();
+    std::fs::File::open(&proof).and_then(|f| f.take(MAX_PROOF_BYTES + 1).read_to_end(&mut bytes)).map_err(|e| ("SOLVER_ERROR", format!("reading the proof: {e}")))?;
+    if bytes.len() as u64 > MAX_PROOF_BYTES {
+        return Err(("PROOF_LIMIT", format!("the proof has more than {MAX_PROOF_BYTES} bytes")));
     }
-    let bytes = std::fs::read(&proof).map_err(|e| ("SOLVER_ERROR", format!("reading the proof: {e}")))?;
-    let a = vec![OsString::from("-"), proof.into_os_string()];
+    let checked = t.dir.join("checked.drat");
+    let _ = std::fs::remove_file(&checked);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&checked)
+        .and_then(|mut f| f.write_all(&bytes))
+        .map_err(|e| ("TEMP_DIR_UNAVAILABLE", format!("writing the proof for the checker: {e}")))?;
+    let a = vec![OsString::from("-"), checked.into_os_string()];
     match run(&t.checker, &a, cnf.as_bytes(), limit(deadline)?) {
         Ok((Some(0), out, _)) if out.trim() == VERIFIED => Ok(bytes),
         Ok((code, out, err)) => Err(("CERTIFICATE_REJECTED", format!("the checker exited with {code:?}: {}", format!("{} {}", out.trim(), err.trim()).trim()))),
