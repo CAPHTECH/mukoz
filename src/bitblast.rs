@@ -173,9 +173,11 @@ impl Blaster<'_> {
             if matches!(e, Expr::Int(_)) {
                 return e.clone();
             }
+            // Bytes are never encoded exactly (their parent gets a fresh variable either way), and
+            // a copy at every occurrence would make the residual's size unbounded.
             return match self.eval(e, locals) {
+                Ok(Value::Bytes(_)) | Err(_) => self.hole(e, locals),
                 Ok(v) => Expr::Lit(v),
-                Err(_) => self.hole(e, locals),
             };
         }
         if self.over {
@@ -639,5 +641,17 @@ pub(crate) mod tests {
         let e = expr::parse("ite(result.p, (forall i in bv64(0)..bv64(65536): forall j in bv64(0)..bv64(1024): ule(i, j) or ugt(i, j)), true)").unwrap();
         let err = encode(&[&e], &ValEnv::new(), &types()).err().expect("the step budget is exceeded");
         assert!(err.contains("evaluation steps"), "{err}");
+    }
+
+    /// A known bytes value becomes a fresh variable, not a copy in the residual at every occurrence.
+    #[test]
+    fn known_bytes_are_not_copied_into_the_residual() {
+        let mut types = types();
+        types.insert("input.buf".into(), Ty::Bytes);
+        let known: ValEnv = [("input.buf".to_string(), Value::Bytes(vec![0xab; 1024]))].into();
+        let e = expr::parse("forall i in bv64(0)..bv64(64): ite(result.p, input.buf, input.buf) == input.buf").unwrap();
+        let enc = encode(&[&e], &known, &types).unwrap();
+        let residual = enc.groups[0].residual.to_string();
+        assert!(enc.groups[0].abstracted && residual.len() < 64 * 200, "{} bytes of residual", residual.len());
     }
 }
