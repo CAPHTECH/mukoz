@@ -135,7 +135,7 @@ allow = []
 kind = "must_return"
 ```
 
-`modifies` is a top-level key, so in TOML it must come before any table heading. For state not listed in `modifies`, a claim that the state at the end equals the state at the start is generated automatically (`frame`).
+`modifies` is a top-level key, so in TOML it must come before any table heading. For state not listed in `modifies`, a claim that the state at the end equals the state at the start is generated automatically (`frame`), with the property name `<contract id>/frame.<state>`. An ensures id starting with `frame.` is therefore reserved and refused (`CONTRACT_GAP`).
 
 ### Example 3: stateful counter (failure path stated explicitly)
 

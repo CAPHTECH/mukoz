@@ -187,6 +187,11 @@ impl Contract {
                 if out.iter().any(|o| o.id == id) {
                     bail!("CONTRACT_GAP: duplicate {kind} id `{id}`");
                 }
+                // `<contract>/frame.<state>` names the frame claims (judge::semantic_properties); an
+                // ensures with that name would hide one. Other generated properties have no `/`.
+                if kind == "ensures" && id.starts_with("frame.") {
+                    bail!("CONTRACT_GAP: ensures id `{id}` is reserved: `frame.<state>` names the frame claims");
+                }
                 out.push(Cond { id, src: c.expr, expr: e });
             }
             Ok(out)
