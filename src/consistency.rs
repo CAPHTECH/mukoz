@@ -210,8 +210,9 @@ fn short(s: String) -> String {
     if s.chars().count() <= MAX { s } else { s.chars().take(MAX).collect::<String>() + "…" }
 }
 
-/// `mukoz consistency <suite.toml> [--store <dir>]`: the `data` object. Objects and the result
-/// record are written only when `store` is given.
+/// `mukoz consistency <suite.toml> [--gate] [--store <dir>]`: the `data` object (`--gate` only maps
+/// the verdict to the exit code, in `cli`). Objects and the result record are written only when
+/// `store` is given.
 pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
     let deadline = Instant::now() + TOTAL_LIMIT;
     let suite = Suite::load(suite_path)?;
