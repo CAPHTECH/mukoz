@@ -162,3 +162,25 @@ fn a_rejected_proof_is_undecided() {
     let d = &v["data"];
     assert_eq!((code, d["verdict"].as_str(), d["undecided"][0]["reason"].as_str()), (10, Some("UNDECIDED"), Some("CERTIFICATE_REJECTED")), "{d:#}");
 }
+
+/// A file on PATH that is not executable is not the program: the next one is used.
+#[test]
+fn a_non_executable_program_on_path_is_skipped() {
+    let Some(checker) = tools() else { return };
+    let solver = program("MUKOZ_SAT_SOLVER", "cadical").unwrap();
+    let (stale, real) = (tempdir("path-stale"), tempdir("path-real"));
+    std::fs::write(stale.join("cadical"), "#!/bin/sh\necho stale\n").unwrap();
+    std::fs::set_permissions(stale.join("cadical"), std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+    std::os::unix::fs::symlink(&solver, real.join("cadical")).unwrap();
+    let path = std::env::join_paths([&stale, &real]).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mukoz"))
+        .args(["consistency", CHAR_WIDTH])
+        .env_remove("MUKOZ_SAT_SOLVER")
+        .env("MUKOZ_DRAT_CHECKER", checker)
+        .env("PATH", path)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["data"]["verdict"], "CONTRADICTION", "{v:#}");
+}

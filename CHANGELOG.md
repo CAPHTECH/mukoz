@@ -41,6 +41,8 @@ ADR-26 to ADR-33).
   - `examples/strict_bounds`: the Phase 8 `find_byte` / `utf8_validate` contracts and suites, the
     references and the page-safe over-read mutants M2, M3, M3b (REJECTed for
     `machine.memory.access`; they pass native execution, `tests/strict_bounds.rs`).
+- 2026-12-12 fix: a helper program (`mukoz-emu-icicle`, `cadical`, `xiryu-kernel`) found next to mukoz or
+  on PATH must be executable; a non-executable file of that name is skipped, as by `command -v`.
 - 2026-12-12 fix: an `[[ensures]]` whose id starts with `frame.` is refused at load (`CONTRACT_GAP`).
   Its property name `<contract>/frame.<state>` equalled that of the frame claim of an unmodified
   state, and the frame claim was never assessed: `check` gave ACCEPT_WITHIN_SCOPE to an artifact

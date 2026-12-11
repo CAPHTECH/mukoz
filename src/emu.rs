@@ -97,13 +97,19 @@ impl Drop for Remote {
 
 /// A helper program: `$<env>`, else `<name>` next to the running mukoz, else the first `<name>` on
 /// PATH, else `<name>` itself (starting it then fails and says so). No other program stands in.
+/// Outside `$<env>`, only an executable file counts (as for `command -v`).
 pub(crate) fn program_path(env: &str, name: &str) -> std::path::PathBuf {
     if let Some(p) = std::env::var_os(env) {
         return p.into();
     }
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.to_path_buf()));
     let path = std::env::var_os("PATH");
-    exe_dir.into_iter().chain(path.iter().flat_map(std::env::split_paths)).map(|d| d.join(name)).find(|p| p.is_file()).unwrap_or_else(|| name.into())
+    exe_dir.into_iter().chain(path.iter().flat_map(std::env::split_paths)).map(|d| d.join(name)).find(|p| is_executable(p)).unwrap_or_else(|| name.into())
+}
+
+fn is_executable(p: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 impl Remote {

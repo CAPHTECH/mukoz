@@ -49,7 +49,7 @@
 - Without `--store` nothing is written (unlike the other commands, there is no default store). With it, the core CNF and the proof are stored as objects (`certificate.stored`, re-checkable with `xiryu-kernel <cnf> <proof>`) and the result as `cons-<digest12>` for `show`.
 - Exit status 0 when the check completed (any verdict), 2 on a load, plan or store-write error, 4 when the `--store` directory cannot be opened. With `--gate`: `NO_CONTRADICTION_FOUND` = 0, `UNDECIDED` = 10, `CONTRADICTION` = 11.
 
-Environment: `mukoz` reads `MUKOZ_EMU` (the emulator program, §7.7), `MUKOZ_SAT_SOLVER` and `MUKOZ_DRAT_CHECKER` (the programs of `consistency`; each is otherwise `cadical` / `xiryu-kernel` next to the mukoz executable, else on PATH) and `MUKOZ_PROBE_DEBUG` (diagnostic output of the host probe) only. There is no `MUKOZ_NO_FALLBACK`, and setting it changes nothing: there is no fallback to switch off. An unsupported instruction, system call or feature is already `UNSUPPORTED_*` and HOLD, never a substitute result (chapter 10 §10.3).
+Environment: `mukoz` reads `MUKOZ_EMU` (the emulator program, §7.7), `MUKOZ_SAT_SOLVER` and `MUKOZ_DRAT_CHECKER` (the programs of `consistency`; each is otherwise `cadical` / `xiryu-kernel` next to the mukoz executable, else the first executable file of that name on PATH) and `MUKOZ_PROBE_DEBUG` (diagnostic output of the host probe) only. There is no `MUKOZ_NO_FALLBACK`, and setting it changes nothing: there is no fallback to switch off. An unsupported instruction, system call or feature is already `UNSUPPORTED_*` and HOLD, never a substitute result (chapter 10 §10.3).
 
 **Options:**
 
@@ -161,7 +161,7 @@ Every function in `mukoz::api` accepts only standard Rust / `std::path::Path` / 
 - `optimize(suite, seed, budget, out, store)`, `probe_silicon(spec, policy, store)` — binary-space deletion search and policy-gated silicon probing.
 - `consistency(suite, store: Option<&Path>)` — parity with `mukoz consistency` (`None`: nothing is written).
 
-The emulator program is found as for the CLI: `$MUKOZ_EMU`, else `mukoz-emu-icicle` next to the running executable, else on PATH (chapter 03 §3.3), so a library caller whose executable lives elsewhere sets `MUKOZ_EMU`. Measured on one Apple M4 Max (release, 200 warm calls in one process, not a guarantee): 1 case p50 0.34 ms, max 0.62 ms; 4 cases p50 0.55 ms, max 0.79 ms.
+The emulator program is found as for the CLI: `$MUKOZ_EMU`, else `mukoz-emu-icicle` next to the running executable, else the first executable file of that name on PATH (chapter 03 §3.3), so a library caller whose executable lives elsewhere sets `MUKOZ_EMU`. Measured on one Apple M4 Max (release, 200 warm calls in one process, not a guarantee): 1 case p50 0.34 ms, max 0.62 ms; 4 cases p50 0.55 ms, max 0.79 ms.
 
 ## 7.8 Compatibility
 
