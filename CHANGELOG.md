@@ -41,6 +41,12 @@ ADR-26 to ADR-33).
   - `examples/strict_bounds`: the Phase 8 `find_byte` / `utf8_validate` contracts and suites, the
     references and the page-safe over-read mutants M2, M3, M3b (REJECTed for
     `machine.memory.access`; they pass native execution, `tests/strict_bounds.rs`).
+- 2026-12-12 (ADR-35, amends ADR-16): new command `consistency <suite.toml> [--gate] [--store]`
+  and `mukoz::api::consistency`. Per planned case, whether the contract's ensures and frame claims
+  contradict each other; `CONTRADICTION` only with an UNSAT certificate of a minimal claim set
+  accepted by `xiryu-kernel`, otherwise `NO_CONTRADICTION_FOUND` or `UNDECIDED`. Needs the external
+  programs `cadical` and `xiryu-kernel` (`MUKOZ_SAT_SOLVER`, `MUKOZ_DRAT_CHECKER`); without them
+  the verdict is `UNDECIDED`. No other command changes.
 
 ## 0.1.0 — 2026-10-05
 

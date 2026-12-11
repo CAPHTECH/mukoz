@@ -56,7 +56,7 @@ Do not collapse a result into a single PASS. Keep the following for each propert
 | `independence` | `independent` `previous_version` `self` | Relation between the checker and the subject (§6.9) |
 | `context_match` | `true` / `false` | Whether it applies to the current subject context |
 
-Values for formal verification (`exhaustive_within_domain`, `solver_checked`, etc.) are reserved in the data model but are not output until they are implemented.
+Values for formal verification (`exhaustive_within_domain`, etc.) are reserved in the data model but are not output until they are implemented. `solver_checked` is output only by `mukoz consistency` (ADR-35): an UNSAT answer of an untrusted solver, at one planned case, accepted by an external proof checker. It never appears in a `check` claim.
 
 ## 6.5 Gaps in monitoring and trace
 

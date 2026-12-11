@@ -117,7 +117,7 @@ What works on a Linux x86-64 host:
 |---|---|
 | Targets | x86-64 and AArch64 machine-code routines (SysV, AAPCS64, Apple arm64 ABI); static Linux ELF processes (x86-64, AArch64); Mach-O arm64 executables (`darwin-stdio/1`); functions of ELF relocatable objects; programs split into modules (link files with boundary monitors) |
 | Executors | `emulated` (a separate emulator program, qualified on each host by known-answer tests); `native-routine` and `native-process` (the real CPU and kernel, inside a sandbox, only where an owner policy allows); differential tests between emulated and native execution |
-| Commands | `check`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check`, `sfi`, `optimize`, `probe-silicon` |
+| Commands | `check`, `consistency`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check`, `sfi`, `optimize`, `probe-silicon` |
 
 Not implemented:
 
@@ -452,6 +452,7 @@ completed, not that the subject passed.
 | Command | Purpose |
 |---|---|
 | `mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]… [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Load, plan, run, judge and assess, in one step |
+| `mukoz consistency <suite.toml> [--gate] [--store <dir>]` | Whether the contract's claims contradict each other at a planned case; `CONTRADICTION` only with an UNSAT certificate checked by `xiryu-kernel` (needs `cadical` and `xiryu-kernel`; ADR-35) |
 | `mukoz show <id> [--page <n>] [--disasm]` | A run, finding or counterexample, down to its instruction trace, in pages |
 | `mukoz shrink <counterexample-id> [--budget <executions>]` | Shrink a counterexample while keeping the property, the reason and every `requires` |
 | `mukoz replay <counterexample-id> [--artifact <file>]` | Rerun one counterexample, for example on a fixed binary |
@@ -555,7 +556,7 @@ namespaces enabled (on Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileg
 
 | Path | Contents |
 |---|---|
-| `src/` | The `mukoz` library and CLI: `lib.rs` (crate root), `main.rs` (calls `cli::main`), `cli` (commands and the JSON envelope), `api` (the narrow public API), `spec` (file formats), `expr` (expressions), `plan` (case generation), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `show`, `store`, `image` (loaders), `patch` (per-case instruction-field patching), `sfi` (AArch64 instruction-subset policy), `optimize` (deletion-only search), `silicon_probe` (`probe-silicon`) |
+| `src/` | The `mukoz` library and CLI: `lib.rs` (crate root), `main.rs` (calls `cli::main`), `cli` (commands and the JSON envelope), `api` (the narrow public API), `spec` (file formats), `expr` (expressions), `plan` (case generation), `bitblast` / `consistency` (`consistency`: claims to CNF, solver and proof-checker calls), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `show`, `store`, `image` (loaders), `patch` (per-case instruction-field patching), `sfi` (AArch64 instruction-subset policy), `optimize` (deletion-only search), `silicon_probe` (`probe-silicon`) |
 | `emu-icicle/` | `mukoz-emu-icicle`, the default emulator program, with the Ghidra processor specifications it embeds (`sleigh/`) |
 | `emu/` | `mukoz-emu`, the optional Unicorn emulator program, and the protocol specification (`PROTOCOL.md`) |
 | `examples/` | Contracts, bindings and suites |

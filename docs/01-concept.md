@@ -68,7 +68,7 @@ The following are out of scope. Only boundaries for extension are provided.
 - Kernels, drivers, and exhaustive exploration of multithreading
 - JIT and self-modifying code, side channels, and proofs of termination
 - Use as a general-purpose malware sandbox
-- Formal verification (proofs over all inputs) and integration with higher-level specification languages
+- Formal verification (proofs over all inputs) and integration with higher-level specification languages. The one exception is `mukoz consistency` (ADR-35): it can only refute a contract's claims at a planned case, with a checked certificate, and proves nothing over all inputs
 
 Do not equate formats the parser can read with formats that can be executed and checked.
 
