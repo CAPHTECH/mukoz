@@ -173,20 +173,7 @@ impl Contract {
                 bail!("CONTRACT_GAP: modifies `{m}` is not a state variable");
             }
         }
-        let mut pre_env = TypeEnv::new();
-        for (k, v) in &inputs {
-            pre_env.insert(format!("input.{k}"), v.ty);
-        }
-        for (k, v) in &state {
-            pre_env.insert(format!("before.{k}"), v.ty);
-        }
-        let mut post_env = pre_env.clone();
-        for (k, v) in &state {
-            post_env.insert(format!("after.{k}"), v.ty);
-        }
-        for (k, v) in &results {
-            post_env.insert(format!("result.{k}"), v.ty);
-        }
+        let (pre_env, post_env) = type_envs(&inputs, &state, &results);
         let conds = |list: Vec<CondFile>, env: &TypeEnv, kind: &str| -> Result<Vec<Cond>> {
             let mut out: Vec<Cond> = Vec::new();
             for (i, c) in list.into_iter().enumerate() {
@@ -214,15 +201,34 @@ impl Contract {
 
     /// Types visible before execution (inputs and before-state).
     pub fn pre_env(&self) -> TypeEnv {
-        let mut env = TypeEnv::new();
-        for (k, v) in &self.inputs {
-            env.insert(format!("input.{k}"), v.ty);
-        }
-        for (k, v) in &self.state {
-            env.insert(format!("before.{k}"), v.ty);
-        }
-        env
+        type_envs(&self.inputs, &self.state, &self.results).0
     }
+
+    /// Types visible to ensures: the pre-execution types plus after-state and results.
+    pub fn post_env(&self) -> TypeEnv {
+        type_envs(&self.inputs, &self.state, &self.results).1
+    }
+}
+
+type Vars = BTreeMap<String, VarType>;
+
+/// The pre- and post-execution type environments (`input.*`, `before.*`; then `after.*`, `result.*`).
+fn type_envs(inputs: &Vars, state: &Vars, results: &Vars) -> (TypeEnv, TypeEnv) {
+    let mut pre = TypeEnv::new();
+    for (k, v) in inputs {
+        pre.insert(format!("input.{k}"), v.ty);
+    }
+    for (k, v) in state {
+        pre.insert(format!("before.{k}"), v.ty);
+    }
+    let mut post = pre.clone();
+    for (k, v) in state {
+        post.insert(format!("after.{k}"), v.ty);
+    }
+    for (k, v) in results {
+        post.insert(format!("result.{k}"), v.ty);
+    }
+    (pre, post)
 }
 
 // ---------------------------------------------------------------- binding
