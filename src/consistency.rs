@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Time limit of one solver or checker call, and of the whole command (checked between calls).
+/// Time limit of one solver or checker call, and of the whole command (checked before each case).
 const CALL_LIMIT: Duration = Duration::from_secs(10);
 const TOTAL_LIMIT: Duration = Duration::from_secs(120);
 const MAX_PROOF_BYTES: u64 = 64 << 20;
