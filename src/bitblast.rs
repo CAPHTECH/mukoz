@@ -29,6 +29,9 @@ pub const FALSE: Lit = -1;
 /// Per case: clauses of all claims together, and nodes of the reduced claims.
 pub const MAX_CLAUSES: usize = 200_000;
 const MAX_RESIDUAL_NODES: usize = 1_000_000;
+/// Per case: expression nodes evaluated while reducing (about 0.3 s). Known subterms are evaluated
+/// eagerly, even in an `ite` branch the case does not take, so this bounds the encoding time.
+pub const MAX_EVAL_STEPS: u64 = 10_000_000;
 /// A `forall` with more iterations becomes a fresh variable.
 const MAX_UNROLL: u64 = 4096;
 
@@ -65,15 +68,18 @@ impl Encoded {
 /// contract's post-execution type environment. Err means a size limit was exceeded.
 pub fn encode(claims: &[&Expr], known: &ValEnv, types: &TypeEnv) -> Result<Encoded, String> {
     let mut b = Blaster { known, types: types.clone(), vars: 1, clauses: Vec::new(), total: 0, nodes: 0, holes: 0, abstracted: false, over: false, unknowns: BTreeMap::new() };
-    let mut groups = Vec::new();
-    for e in claims {
-        b.abstracted = false;
-        let residual = b.reduce(e, &mut Vec::new());
-        let root = b.enc(&residual).expect("a claim is bool")[0];
-        groups.push(Group { residual, root, clauses: std::mem::take(&mut b.clauses), abstracted: b.abstracted });
-    }
-    if b.over {
-        return Err(format!("the claims at this case exceed {MAX_CLAUSES} clauses or {MAX_RESIDUAL_NODES} reduced nodes"));
+    let (groups, exhausted) = expr::with_step_budget(MAX_EVAL_STEPS, || {
+        let mut groups = Vec::new();
+        for e in claims {
+            b.abstracted = false;
+            let residual = b.reduce(e, &mut Vec::new());
+            let root = b.enc(&residual).expect("a claim is bool")[0];
+            groups.push(Group { residual, root, clauses: std::mem::take(&mut b.clauses), abstracted: b.abstracted });
+        }
+        groups
+    });
+    if b.over || exhausted {
+        return Err(format!("the claims at this case exceed {MAX_CLAUSES} clauses, {MAX_RESIDUAL_NODES} reduced nodes or {MAX_EVAL_STEPS} evaluation steps"));
     }
     Ok(Encoded { vars: b.vars, groups, unknowns: b.unknowns })
 }
@@ -601,5 +607,13 @@ pub(crate) mod tests {
             let enc = encode(&[&e], &known, &types).unwrap();
             assert_eq!(enc.groups[0].abstracted, abstracted, "{src}: {}", enc.groups[0].residual);
         }
+    }
+
+    /// A known subterm in a branch the case does not take is still evaluated; that is bounded.
+    #[test]
+    fn eager_evaluation_is_bounded() {
+        let e = expr::parse("ite(result.p, (forall i in bv64(0)..bv64(65536): forall j in bv64(0)..bv64(1024): ule(i, j) or ugt(i, j)), true)").unwrap();
+        let err = encode(&[&e], &ValEnv::new(), &types()).err().expect("the step budget is exceeded");
+        assert!(err.contains("evaluation steps"), "{err}");
     }
 }

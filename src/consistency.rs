@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// Time limit of one solver or checker call, and of the whole command (checked before each case).
+/// Time limit of one solver or checker call, and of all of them together: no call runs past
+/// `TOTAL_LIMIT` after the start, and no case starts after it. Encoding is bounded by steps instead
+/// (`bitblast::MAX_EVAL_STEPS`), so the command ends at most one case's encoding after the limit.
 const CALL_LIMIT: Duration = Duration::from_secs(10);
 const TOTAL_LIMIT: Duration = Duration::from_secs(120);
 const MAX_PROOF_BYTES: u64 = 64 << 20;
@@ -49,7 +51,8 @@ impl Drop for Tools {
 }
 
 /// Run `prog args` with `input` on stdin, killing it after `limit`: exit code, stdout and stderr.
-/// Err(true, _) is a timeout, Err(false, _) a program that could not be started.
+/// Err(true, _) is a timeout (also when the program exits but its output stays open, e.g. held by
+/// a child it left running), Err(false, _) a program that could not be started.
 fn run(prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<(Option<i32>, String, String), (bool, String)> {
     let mut child = Command::new(prog)
         .args(args)
@@ -69,19 +72,22 @@ fn run(prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<
     };
     let (out, err) = (read(Box::new(child.stdout.take().unwrap())), read(Box::new(child.stderr.take().unwrap())));
     let start = Instant::now();
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(s)) => break s,
-            Ok(None) if start.elapsed() > limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err((true, format!("`{}` exceeded {} s", prog.display(), limit.as_secs())));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(1)),
-            Err(e) => return Err((false, format!("waiting for `{}`: {e}", prog.display()))),
+    let mut status = None;
+    loop {
+        if status.is_none() {
+            status = child.try_wait().map_err(|e| (false, format!("waiting for `{}`: {e}", prog.display())))?;
         }
-    };
-    Ok((status.code(), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+        if status.is_some() && out.is_finished() && err.is_finished() {
+            break;
+        }
+        if start.elapsed() > limit {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err((true, format!("`{}` exceeded {} s", prog.display(), limit.as_secs())));
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    Ok((status.and_then(|s| s.code()), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
 }
 
 fn args(a: &[&str]) -> Vec<OsString> {
@@ -117,14 +123,19 @@ enum Answer {
     Unsat,
 }
 
-fn limit(start: Instant) -> Duration {
-    CALL_LIMIT.min(TOTAL_LIMIT.saturating_sub(start.elapsed())).max(Duration::from_secs(1))
+/// Time left for the next call, at most `CALL_LIMIT`.
+fn limit(deadline: Instant) -> Result<Duration, Undecided> {
+    match deadline.saturating_duration_since(Instant::now()) {
+        Duration::ZERO => Err(("TIME_LIMIT", format!("the total time limit of {} s was reached", TOTAL_LIMIT.as_secs()))),
+        d => Ok(d.min(CALL_LIMIT)),
+    }
 }
 
-fn solve(t: &Tools, cnf: &str, proof: Option<&Path>, limit: Duration) -> Result<Answer, Undecided> {
-    let mut a = args(&["-q", "--no-binary", "-t", &limit.as_secs().to_string(), "-"]);
+fn solve(t: &Tools, cnf: &str, proof: Option<&Path>, deadline: Instant) -> Result<Answer, Undecided> {
+    let limit = limit(deadline)?;
+    let mut a = args(&["-q", "--no-binary", "-t", &limit.as_secs().max(1).to_string(), "-"]);
     a.extend(proof.map(OsString::from));
-    let (code, out, err) = run(&t.solver, &a, cnf.as_bytes(), limit + Duration::from_secs(1)).map_err(|(late, m)| (if late { "SOLVER_LIMIT" } else { "SOLVER_UNAVAILABLE" }, m))?;
+    let (code, out, err) = run(&t.solver, &a, cnf.as_bytes(), limit).map_err(|(late, m)| (if late { "SOLVER_LIMIT" } else { "SOLVER_UNAVAILABLE" }, m))?;
     match code {
         Some(20) => Ok(Answer::Unsat),
         Some(10) => {
@@ -144,10 +155,10 @@ fn solve(t: &Tools, cnf: &str, proof: Option<&Path>, limit: Duration) -> Result<
 }
 
 /// Re-solve `cnf` with a proof and have the checker verify it against the same bytes: the proof.
-fn certify(t: &Tools, cnf: &str, limit: Duration) -> Result<Vec<u8>, Undecided> {
+fn certify(t: &Tools, cnf: &str, deadline: Instant) -> Result<Vec<u8>, Undecided> {
     let proof = t.dir.join("proof.drat");
     let _ = std::fs::remove_file(&proof);
-    if let Answer::Sat(_) = solve(t, cnf, Some(&proof), limit)? {
+    if let Answer::Sat(_) = solve(t, cnf, Some(&proof), deadline)? {
         return Err(("SOLVER_ERROR", "the solver called the refuted claims satisfiable when asked for a proof".into()));
     }
     let size = std::fs::metadata(&proof).map_err(|e| ("SOLVER_ERROR", format!("no proof file: {e}")))?.len();
@@ -156,7 +167,7 @@ fn certify(t: &Tools, cnf: &str, limit: Duration) -> Result<Vec<u8>, Undecided> 
     }
     let bytes = std::fs::read(&proof).map_err(|e| ("SOLVER_ERROR", format!("reading the proof: {e}")))?;
     let a = vec![OsString::from("-"), proof.into_os_string()];
-    match run(&t.checker, &a, cnf.as_bytes(), limit) {
+    match run(&t.checker, &a, cnf.as_bytes(), limit(deadline)?) {
         Ok((Some(0), out, _)) if out.trim() == VERIFIED => Ok(bytes),
         Ok((code, out, err)) => Err(("CERTIFICATE_REJECTED", format!("the checker exited with {code:?}: {}", format!("{} {}", out.trim(), err.trim()).trim()))),
         Err((late, m)) => Err((if late { "CHECKER_LIMIT" } else { "CHECKER_UNAVAILABLE" }, m)),
@@ -165,6 +176,8 @@ fn certify(t: &Tools, cnf: &str, limit: Duration) -> Result<Vec<u8>, Undecided> 
 
 /// A SAT model must satisfy the CNF, and every claim encoded without fresh variables must evaluate
 /// to `Ok(true)` under the unknowns' values in it; anything else is an internal inconsistency.
+/// Such a claim was reduced without a fresh variable, so evaluating it takes no more steps than
+/// its reduction did (`MAX_EVAL_STEPS` plus the reduced nodes).
 fn check_model(ids: &[String], claims: &[&Expr], case: &Case, enc: &Encoded, cnf: &str, model: &[bool]) -> Result<(), Undecided> {
     let lit = |l: Lit| model.get(l.unsigned_abs() as usize).copied().unwrap_or(false) == (l > 0);
     let unsat = cnf.lines().skip(1).find(|c| !c.split_whitespace().filter_map(|x| x.parse::<Lit>().ok()).any(|l| l != 0 && lit(l)));
@@ -191,7 +204,7 @@ fn short(s: String) -> String {
 /// `mukoz consistency <suite.toml> [--store <dir>]`: the `data` object. Objects and the result
 /// record are written only when `store` is given.
 pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
-    let start = Instant::now();
+    let deadline = Instant::now() + TOTAL_LIMIT;
     let suite = Suite::load(suite_path)?;
     let contract = Contract::load(&suite.contract_path)?;
     let ids = crate::judge::semantic_properties(&contract);
@@ -217,7 +230,7 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
         (_, Err((reason, message))) => undecided.push(json!({ "reason": reason, "message": message })),
         (_, Ok(t)) => {
             for case in &cases {
-                if start.elapsed() > TOTAL_LIMIT {
+                if limit(deadline).is_err() {
                     undecided.push(json!({ "reason": "TIME_LIMIT", "message": format!("{} of {} cases checked within {} s", checked, cases.len(), TOTAL_LIMIT.as_secs()) }));
                     break;
                 }
@@ -237,7 +250,7 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
                 if !seen.insert(sha256_hex(cnf.as_bytes())) {
                     continue;
                 }
-                match solve(&t, &cnf, None, limit(start)) {
+                match solve(&t, &cnf, None, deadline) {
                     Err(u) => undecided.push(undecided_case(u)),
                     Ok(Answer::Sat(model)) => {
                         if let Err(u) = check_model(&ids, &claims, case, &enc, &cnf, &model) {
@@ -253,13 +266,13 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
                         while i < core.len() {
                             let mut trial = core.clone();
                             trial.remove(i);
-                            match solve(&t, &bitblast::dimacs(&enc, &trial), None, limit(start)) {
+                            match solve(&t, &bitblast::dimacs(&enc, &trial), None, deadline) {
                                 Ok(Answer::Unsat) => core = trial,
                                 _ => i += 1,
                             }
                         }
                         let cnf = bitblast::dimacs(&enc, &core);
-                        match certify(&t, &cnf, limit(start)) {
+                        match certify(&t, &cnf, deadline) {
                             Err(u) => undecided.push(undecided_case(u)),
                             Ok(proof) => {
                                 let stored = match store {
@@ -327,7 +340,7 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
         "undecided": undecided,
         "undecided_total": total,
         "limitations": limitations,
-        "limits": { "call_seconds": CALL_LIMIT.as_secs(), "total_seconds": TOTAL_LIMIT.as_secs(), "max_clauses": bitblast::MAX_CLAUSES, "max_proof_bytes": MAX_PROOF_BYTES },
+        "limits": { "call_seconds": CALL_LIMIT.as_secs(), "total_seconds": TOTAL_LIMIT.as_secs(), "max_clauses": bitblast::MAX_CLAUSES, "max_eval_steps": bitblast::MAX_EVAL_STEPS, "max_proof_bytes": MAX_PROOF_BYTES },
     });
     if let Some(st) = store {
         let id = format!("cons-{}", &sha256_hex(&serde_json::to_vec(&data)?)[..12]);
