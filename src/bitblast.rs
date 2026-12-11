@@ -419,9 +419,14 @@ pub(crate) mod tests {
 
     const WIDTHS: [u8; 4] = [8, 16, 32, 64];
 
-    struct Gen(SplitMix64);
+    /// Random claims. `wild` adds operators that are not encoded exactly (`*`, division, shifts by
+    /// an unknown amount) and `forall` bounds that depend on unknowns.
+    pub(crate) struct Gen(SplitMix64, bool);
 
     impl Gen {
+        pub(crate) fn new(seed: u64, wild: bool) -> Self {
+            Gen(SplitMix64::new(seed), wild)
+        }
         fn pick(&mut self, n: u64) -> u64 {
             self.0.below(n)
         }
@@ -444,6 +449,13 @@ pub(crate) mod tests {
                 };
             }
             let x = |g: &mut Self| g.bv(w, d - 1, local);
+            if self.1 && self.pick(4) == 0 {
+                let op = ["udiv", "urem", "sdiv", "srem", "shl", "lshr", "ashr"][self.pick(7) as usize];
+                return match self.pick(2) {
+                    0 => format!("({} * {})", x(self), x(self)),
+                    _ => format!("{op}({}, {})", x(self), x(self)),
+                };
+            }
             match self.pick(13) {
                 0 => format!("({} & {})", x(self), x(self)),
                 1 => format!("({} | {})", x(self), x(self)),
@@ -469,12 +481,20 @@ pub(crate) mod tests {
                 _ => x(self),
             }
         }
-        fn bool(&mut self, d: u32, local: bool) -> String {
+        /// A `forall` bound: a literal, a value of a known input, or (wild) of an unknown; at most 7.
+        fn bound(&mut self) -> String {
+            match self.pick(if self.1 { 3 } else { 2 }) {
+                0 => format!("bv64({})", self.pick(5)),
+                1 => format!("(zext(input.k{}, 64) & bv64(7))", WIDTHS[self.pick(3) as usize]),
+                _ => format!("(zext(result.a{}, 64) & bv64(7))", WIDTHS[self.pick(3) as usize]),
+            }
+        }
+        pub(crate) fn bool(&mut self, d: u32, local: bool) -> String {
             if d == 0 || self.pick(10) < 2 {
                 return ["result.p", "input.q", "true", "false"][self.pick(4) as usize].into();
             }
             let w = WIDTHS[self.pick(4) as usize];
-            match self.pick(9) {
+            match self.pick(10) {
                 0 => format!("({} and {})", self.bool(d - 1, local), self.bool(d - 1, local)),
                 1 => format!("({} or {})", self.bool(d - 1, local), self.bool(d - 1, local)),
                 2 => format!("not {}", self.bool(d - 1, local)),
@@ -485,12 +505,13 @@ pub(crate) mod tests {
                     format!("{op}({}, {})", self.bv(w, d - 1, local), self.bv(w, d - 1, local))
                 }
                 7 => format!("ite({}, {}, {})", self.bool(d - 1, local), self.bool(d - 1, local), self.bool(d - 1, local)),
-                _ => format!("(forall i in bv64({})..bv64({}): {})", self.pick(3), self.pick(5), self.bool(d - 1, true)),
+                8 => format!("(({}) {} ({}))", self.bool(d - 1, local), ["==", "!="][self.pick(2) as usize], self.bool(d - 1, local)),
+                _ => format!("(forall i in {}..{}: {})", self.bound(), self.bound(), self.bool(d - 1, true)),
             }
         }
     }
 
-    fn types() -> TypeEnv {
+    pub(crate) fn types() -> TypeEnv {
         let mut t = TypeEnv::new();
         for w in WIDTHS {
             for n in ["result.a", "result.b", "input.k"] {
@@ -532,47 +553,66 @@ pub(crate) mod tests {
         }
     }
 
-    /// Random claims and random values of the unknowns: the number of (claim, values) pairs on
-    /// which the encoding disagrees with `expr::eval` (or is not exact).
-    fn differential(claims: usize, assignments: usize, seed: u64) -> usize {
-        let mut g = Gen(SplitMix64::new(seed));
+    /// A parsed, type-checked random claim.
+    pub(crate) fn claim(g: &mut Gen, types: &TypeEnv) -> Expr {
+        let src = g.bool(4, false);
+        let e = expr::parse(&src).unwrap_or_else(|m| panic!("{src}: {m}"));
+        assert_eq!(expr::typecheck(&e, &CheckCtx { vars: types, allow_addr: false, regions: &[] }), Ok(Ty::Bool), "{src}");
+        e
+    }
+
+    /// Random values of the inputs (`known`) of a case.
+    pub(crate) fn known(g: &mut Gen) -> ValEnv {
+        let mut known: ValEnv = WIDTHS.iter().map(|&w| (format!("input.k{w}"), Value::Bv(w, g.value(w)))).collect();
+        known.insert("input.q".into(), Value::Bool(g.pick(2) == 1));
+        known
+    }
+
+    /// Random values of the unknowns: the full environment, and the literals giving the values of
+    /// the unknowns' bits in `enc` (with `TRUE`).
+    pub(crate) fn assign(g: &mut Gen, known: &ValEnv, types: &TypeEnv, enc: &Encoded) -> (ValEnv, Vec<Lit>) {
+        let mut env = known.clone();
+        let mut given = vec![TRUE];
+        for (k, ty) in types.iter().filter(|(k, _)| !known.contains_key(*k)) {
+            let v = match ty {
+                Ty::Bv(w) => Value::Bv(*w, g.value(*w)),
+                _ => Value::Bool(g.pick(2) == 1),
+            };
+            if let Some(bits) = enc.unknowns.get(k) {
+                let x = match v {
+                    Value::Bv(_, x) => x,
+                    _ => (v == Value::Bool(true)) as u64,
+                };
+                given.extend(bits.iter().enumerate().map(|(i, l)| if x >> i & 1 == 1 { *l } else { -*l }));
+            }
+            env.insert(k.clone(), v);
+        }
+        (env, given)
+    }
+
+    /// Queries of 1 to 3 random claims encoded together (sharing unknowns) and random values of the
+    /// unknowns: the number of (claim, values) pairs on which the encoding, over the clauses of
+    /// that claim alone or of the whole query, disagrees with `expr::eval` (or is not exact).
+    fn differential(queries: usize, assignments: usize, seed: u64) -> usize {
+        let mut g = Gen::new(seed, false);
         let types = types();
         let mut bad = 0;
-        for _ in 0..claims {
-            let src = g.bool(4, false);
-            let e = expr::parse(&src).unwrap();
-            assert_eq!(expr::typecheck(&e, &CheckCtx { vars: &types, allow_addr: false, regions: &[] }), Ok(Ty::Bool), "{src}");
-            let mut known = ValEnv::new();
-            for w in WIDTHS {
-                known.insert(format!("input.k{w}"), Value::Bv(w, g.value(w)));
-            }
-            known.insert("input.q".into(), Value::Bool(g.pick(2) == 1));
-            let enc = encode(&[&e], &known, &types).unwrap();
-            let grp = &enc.groups[0];
+        for _ in 0..queries {
+            let claims: Vec<Expr> = (0..=g.pick(3)).map(|_| claim(&mut g, &types)).collect();
+            let known = known(&mut g);
+            let enc = encode(&claims.iter().collect::<Vec<_>>(), &known, &types).unwrap();
+            let all: Vec<Vec<Lit>> = enc.groups.iter().flat_map(|grp| grp.clauses.iter().cloned()).collect();
             for _ in 0..assignments {
-                let mut env = known.clone();
-                let mut given = vec![TRUE];
-                for (k, ty) in &types {
-                    if known.contains_key(k) {
-                        continue;
+                let (env, given) = assign(&mut g, &known, &types, &enc);
+                for (e, grp) in claims.iter().zip(&enc.groups) {
+                    let want = Some(match expr::eval(e, &EvalCtx { vars: &env, region_addrs: &BTreeMap::new() }).unwrap() {
+                        Value::Bool(true) => 1,
+                        _ => -1,
+                    });
+                    let root = |clauses: &[Vec<Lit>]| propagate(enc.vars, clauses, &given).map(|val| val[grp.root.unsigned_abs() as usize] * grp.root.signum() as i8);
+                    if grp.abstracted || root(&grp.clauses) != want || root(&all) != want {
+                        bad += 1;
                     }
-                    let v = match ty {
-                        Ty::Bv(w) => Value::Bv(*w, g.value(*w)),
-                        _ => Value::Bool(g.pick(2) == 1),
-                    };
-                    if let Some(bits) = enc.unknowns.get(k) {
-                        let x = match v {
-                            Value::Bv(_, x) => x,
-                            _ => (v == Value::Bool(true)) as u64,
-                        };
-                        given.extend(bits.iter().enumerate().map(|(i, l)| if x >> i & 1 == 1 { *l } else { -*l }));
-                    }
-                    env.insert(k.clone(), v);
-                }
-                let want = expr::eval(&e, &EvalCtx { vars: &env, region_addrs: &BTreeMap::new() }).unwrap();
-                let got = propagate(enc.vars, &grp.clauses, &given).map(|val| val[grp.root.unsigned_abs() as usize] * grp.root.signum() as i8);
-                if grp.abstracted || got != Some(if want == Value::Bool(true) { 1 } else { -1 }) {
-                    bad += 1;
                 }
             }
         }
@@ -591,22 +631,6 @@ pub(crate) mod tests {
         let bad = differential(600, 16, 20_261_212);
         BREAK_CARRY.with(|m| m.set(false));
         assert!(bad > 0, "the mutant adder went unnoticed");
-    }
-
-    #[test]
-    fn unsupported_subterms_and_errors_become_fresh_variables() {
-        let types = types();
-        let known: ValEnv = [("input.k64".to_string(), Value::Bv(64, 0))].into();
-        for (src, abstracted) in [
-            ("(result.a64 * bv64(2)) == bv64(4)", true),
-            ("udiv(bv64(1), input.k64) == result.a64", true),
-            ("shl(result.a64, result.b64) == bv64(0)", true),
-            ("ite(input.k64 == bv64(0), result.a64 == bv64(1), udiv(bv64(1), input.k64) == result.a64)", false),
-        ] {
-            let e = expr::parse(src).unwrap();
-            let enc = encode(&[&e], &known, &types).unwrap();
-            assert_eq!(enc.groups[0].abstracted, abstracted, "{src}: {}", enc.groups[0].residual);
-        }
     }
 
     /// A known subterm in a branch the case does not take is still evaluated; that is bounded.

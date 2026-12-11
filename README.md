@@ -552,6 +552,11 @@ namespaces enabled (on Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileg
 [.github/workflows/ci.yml](.github/workflows/ci.yml) runs all of the above on every push to
 `main`.
 
+The `consistency` tests that need CaDiCaL and `xiryu-kernel` (found as `mukoz consistency` finds
+them) print a structured skip (`{"skipped": ...}` on stderr) and pass when one is missing; with
+`MUKOZ_REQUIRE_SOLVER=1` a missing program fails them instead. CI installs neither program, so
+there they are skipped.
+
 ## Repository layout
 
 | Path | Contents |

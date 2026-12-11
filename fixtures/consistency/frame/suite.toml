@@ -1,0 +1,10 @@
+# `mukoz consistency` reads only the contract and this suite: the binding below does not exist.
+schema = "mukoz.suite/1"
+id = "counter.bump.suite"
+contract = "contract.toml"
+binding = "binding.toml"
+executors = ["emulated"]
+
+[generate]
+seed = "1"
+random_cases = 4

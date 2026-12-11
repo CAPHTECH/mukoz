@@ -1,7 +1,8 @@
 //! `mukoz consistency` (ADR-35) on contracts and suites copied from kervex `slots/`
 //! (`fixtures/consistency/`). Tests that need CaDiCaL and xiryu-kernel find them as mukoz does
 //! (`$MUKOZ_SAT_SOLVER` / `$MUKOZ_DRAT_CHECKER`, else on PATH); when one is missing they print a
-//! structured skip and check nothing. The tests of missing or lying programs always run what they can.
+//! structured skip and check nothing (with `MUKOZ_REQUIRE_SOLVER=1` they fail instead). The tests of
+//! missing or lying programs always run what they can.
 
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,7 @@ use std::process::Command;
 const CHAR_WIDTH: &str = "fixtures/consistency/char_width/suite.toml";
 const WIDE: &str = "fixtures/consistency/char_width/wide/suite.toml";
 const CURSOR: &str = "fixtures/consistency/line_editor_cursor/suite.toml";
+const FRAME: &str = "fixtures/consistency/frame/suite.toml";
 
 fn tempdir(tag: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("mukoz-consistency-test-{}-{tag}", std::process::id()));
@@ -34,19 +36,23 @@ fn program(env: &str, name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
-fn checker() -> Option<PathBuf> {
-    let c = program("MUKOZ_DRAT_CHECKER", "xiryu-kernel");
-    if c.is_none() {
-        eprintln!("{}", serde_json::json!({ "skipped": "CHECKER_UNAVAILABLE", "need": "xiryu-kernel on PATH or MUKOZ_DRAT_CHECKER" }));
+/// The program, or None after a structured skip (a failure with `MUKOZ_REQUIRE_SOLVER=1`).
+fn required(env: &str, name: &str, reason: &str) -> Option<PathBuf> {
+    let p = program(env, name);
+    if p.is_none() {
+        let skip = serde_json::json!({ "skipped": reason, "need": format!("{name} on PATH or {env}") });
+        assert!(std::env::var_os("MUKOZ_REQUIRE_SOLVER").is_none_or(|v| v != "1"), "MUKOZ_REQUIRE_SOLVER=1: {skip}");
+        eprintln!("{skip}");
     }
-    c
+    p
+}
+
+fn checker() -> Option<PathBuf> {
+    required("MUKOZ_DRAT_CHECKER", "xiryu-kernel", "CHECKER_UNAVAILABLE")
 }
 
 fn tools() -> Option<PathBuf> {
-    if program("MUKOZ_SAT_SOLVER", "cadical").is_none() {
-        eprintln!("{}", serde_json::json!({ "skipped": "SOLVER_UNAVAILABLE", "need": "cadical on PATH or MUKOZ_SAT_SOLVER" }));
-        return None;
-    }
+    required("MUKOZ_SAT_SOLVER", "cadical", "SOLVER_UNAVAILABLE")?;
     checker()
 }
 
@@ -58,20 +64,18 @@ fn lying_solver(dir: &Path) -> PathBuf {
     p
 }
 
-/// A certified contradiction at an appended in-range code point, between the named claims; the stored
-/// CNF and proof objects are accepted by a separate run of the checker.
-fn assert_certified(suite: &str, tag: &str, core: &[&str]) {
-    let Some(checker) = tools() else { return };
+/// A certified contradiction between the named claims; the stored CNF and proof objects are
+/// accepted by a separate run of the checker. The conflict, or None after a skip.
+fn assert_certified(suite: &str, tag: &str, core: &[&str]) -> Option<Value> {
+    let checker = tools()?;
     let store = tempdir(tag);
     let (code, v) = consistency(&[suite, "--gate", "--store", store.to_str().unwrap()], &[]);
     let d = &v["data"];
     assert_eq!((code, d["verdict"].as_str()), (11, Some("CONTRADICTION")), "{d:#}");
     let c = &d["conflict"];
-    let cp = u64::from_str_radix(c["values"]["input.cp"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
-    assert!((0x1f1e6..=0x1f1ff).contains(&cp), "{c:#}");
     let got: Vec<&str> = c["core"].as_array().unwrap().iter().map(|x| x["property"].as_str().unwrap()).collect();
     assert_eq!(got, core, "{c:#}");
-    assert!(c["core"].as_array().unwrap().iter().all(|x| x["abstracted"] == false && x["residual"].as_str().unwrap().contains("result.")), "{c:#}");
+    assert!(c["core"].as_array().unwrap().iter().all(|x| x["abstracted"] == false && ["result.", "after."].iter().any(|u| x["residual"].as_str().unwrap().contains(u))), "{c:#}");
     let cert = &c["certificate"];
     assert_eq!(cert["checker"]["result"], "VERIFIED (UNSAT)");
     let objects = store.join("objects");
@@ -81,16 +85,38 @@ fn assert_certified(suite: &str, tag: &str, core: &[&str]) {
     let shown = Command::new(env!("CARGO_BIN_EXE_mukoz")).args(["show", d["id"].as_str().unwrap(), "--store", store.to_str().unwrap()]).output().unwrap();
     let shown: Value = serde_json::from_slice(&shown.stdout).unwrap();
     assert_eq!(shown["data"]["verdict"], "CONTRADICTION", "{shown:#}");
+    Some(c.clone())
+}
+
+/// The case of a char_width conflict is one of the appended regional-indicator code points.
+fn assert_regional_indicator(c: Option<Value>) {
+    let Some(c) = c else { return };
+    let cp = u64::from_str_radix(c["values"]["input.cp"].as_str().unwrap().trim_start_matches("0x"), 16).unwrap();
+    assert!((0x1f1e6..=0x1f1ff).contains(&cp), "{c:#}");
 }
 
 #[test]
 fn char_width_with_wide_regional_indicators_contradicts_the_classification() {
-    assert_certified(CHAR_WIDTH, "root", &["tty.char_width/display_width_classification", "tty.char_width/regional_indicator_wide"]);
+    assert_regional_indicator(assert_certified(CHAR_WIDTH, "root", &["tty.char_width/display_width_classification", "tty.char_width/regional_indicator_wide"]));
 }
 
 #[test]
 fn wide_module_with_wide_regional_indicators_contradicts_its_classification() {
-    assert_certified(WIDE, "wide", &["tty.char_width.wide/is_wide_classification", "tty.char_width.wide/regional_indicator_wide"]);
+    assert_regional_indicator(assert_certified(WIDE, "wide", &["tty.char_width.wide/is_wide_classification", "tty.char_width.wide/regional_indicator_wide"]));
+}
+
+/// Frame claims are checked: state outside `modifies` cannot change; once it is modifiable the
+/// same ensures is satisfiable.
+#[test]
+fn an_ensures_that_changes_unmodified_state_contradicts_its_frame_claim() {
+    let Some(c) = assert_certified(FRAME, "frame", &["counter.bump/changes_count", "counter.bump/frame.count"]) else { return };
+    assert_eq!(c["case_id"], "bnd-00000", "{c:#}");
+    let dir = tempdir("frame-modifies");
+    let contract = std::fs::read_to_string("fixtures/consistency/frame/contract.toml").unwrap().replace("boundary = \"routine\"\n", "boundary = \"routine\"\nmodifies = [\"count\"]\n");
+    std::fs::write(dir.join("contract.toml"), contract).unwrap();
+    std::fs::copy(FRAME, dir.join("suite.toml")).unwrap();
+    let (code, v) = consistency(&[dir.join("suite.toml").to_str().unwrap(), "--gate"], &[]);
+    assert_eq!((code, v["data"]["verdict"].as_str()), (0, Some("NO_CONTRADICTION_FOUND")), "{v:#}");
 }
 
 #[test]

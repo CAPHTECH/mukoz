@@ -362,8 +362,118 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bitblast::tests::propagate;
+    use crate::bitblast::tests::{Gen, assign, claim, known, propagate, types};
     use crate::expr::{Ty, TypeEnv, ValEnv};
+    use std::fmt::Write as _;
+
+    /// The solver and checker, or None after a structured skip; with `MUKOZ_REQUIRE_SOLVER=1` a
+    /// missing program fails the test instead.
+    fn tools_or_skip() -> Option<Tools> {
+        match tools() {
+            Ok(t) => Some(t),
+            Err((reason, message)) => {
+                assert!(std::env::var_os("MUKOZ_REQUIRE_SOLVER").is_none_or(|v| v != "1"), "MUKOZ_REQUIRE_SOLVER=1: {reason}: {message}");
+                eprintln!("{}", json!({ "skipped": reason, "message": message }));
+                None
+            }
+        }
+    }
+
+    /// One claim's gate definitions with its unknowns' bits and its root's value given as units.
+    struct Query {
+        vars: i32,
+        clauses: Vec<Vec<Lit>>,
+        units: Vec<Lit>,
+    }
+
+    /// The queries that are UNSAT. All are solved at once (variables renamed apart); only when
+    /// that is UNSAT is each solved alone.
+    fn unsat(t: &Tools, queries: &[Query]) -> Vec<usize> {
+        let sat = |qs: &[&Query]| {
+            let (mut body, mut vars, mut n) = (String::new(), 0, 0);
+            for q in qs {
+                for c in q.clauses.iter().cloned().chain(q.units.iter().map(|u| vec![*u])) {
+                    for l in c {
+                        let _ = write!(body, "{} ", l.signum() * (l.abs() + vars));
+                    }
+                    body.push_str("0\n");
+                    n += 1;
+                }
+                vars += q.vars;
+            }
+            match solve(t, &format!("p cnf {vars} {n}\n{body}"), None, Instant::now() + TOTAL_LIMIT) {
+                Ok(Answer::Sat(_)) => true,
+                Ok(Answer::Unsat) => false,
+                Err(u) => panic!("{u:?}"),
+            }
+        };
+        if sat(&queries.iter().collect::<Vec<_>>()) {
+            return vec![];
+        }
+        (0..queries.len()).filter(|&i| !sat(&[&queries[i]])).collect()
+    }
+
+    /// The trusted direction of the encoder: for `samples` random values of the unknowns under
+    /// which `e` evaluates to `Ok(v)`, its clauses with those values and the root equal to `v` are
+    /// satisfiable (fresh variables can take the values of the subterms they replace).
+    fn queries(g: &mut Gen, e: &Expr, known: &ValEnv, samples: usize) -> (bool, Vec<Query>) {
+        let types = types();
+        let enc = bitblast::encode(&[e], known, &types).unwrap();
+        let grp = &enc.groups[0];
+        let mut out = Vec::new();
+        for _ in 0..samples {
+            let (env, mut units) = assign(g, known, &types, &enc);
+            if let Ok(Value::Bool(b)) = expr::eval(e, &EvalCtx { vars: &env, region_addrs: &BTreeMap::new() }) {
+                units.push(if b { grp.root } else { -grp.root });
+                out.push(Query { vars: enc.vars, clauses: grp.clauses.clone(), units });
+            }
+        }
+        (grp.abstracted, out)
+    }
+
+    /// Over-approximation on random claims with `*`, division, shifts by unknown amounts and
+    /// `forall` bounds that depend on unknowns (adapted from the review of ADR-35).
+    #[test]
+    fn encoding_never_loses_a_solution() {
+        let Some(t) = tools_or_skip() else { return };
+        let (mut g, types) = (Gen::new(99, true), types());
+        let (mut all, mut srcs, mut abstracted) = (Vec::new(), Vec::new(), 0);
+        for _ in 0..2400 {
+            let e = claim(&mut g, &types);
+            let known = known(&mut g);
+            let (a, qs) = queries(&mut g, &e, &known, 4);
+            abstracted += a as usize;
+            srcs.extend(qs.iter().map(|_| e.to_string()));
+            all.extend(qs);
+        }
+        assert!(abstracted > 600 && all.len() > 6000, "{abstracted} abstracted claims, {} queries", all.len());
+        let bad: Vec<&String> = unsat(&t, &all).into_iter().map(|i| &srcs[i]).collect();
+        assert!(bad.is_empty(), "solutions lost: {bad:#?}");
+    }
+
+    #[test]
+    fn unsupported_subterms_and_errors_become_fresh_variables() {
+        let t = tools_or_skip();
+        let mut g = Gen::new(7, false);
+        let known: ValEnv = [("input.k64".to_string(), Value::Bv(64, 0))].into();
+        let mut all = Vec::new();
+        for (src, abstracted) in [
+            ("(result.a64 * bv64(2)) == bv64(4)", true),
+            ("(result.a8 * result.b8) == bv8(6)", true),
+            ("udiv(bv64(1), input.k64) == result.a64", true),
+            ("shl(result.a64, result.b64) == bv64(0)", true),
+            ("lshr(result.a8, result.b8) == result.a8", true),
+            ("ite(input.k64 == bv64(0), result.a64 == bv64(1), udiv(bv64(1), input.k64) == result.a64)", false),
+        ] {
+            let e = expr::parse(src).unwrap();
+            let (a, qs) = queries(&mut g, &e, &known, 64);
+            assert_eq!(a, abstracted, "{src}");
+            all.extend(qs);
+        }
+        if let Some(t) = t {
+            assert_eq!(unsat(&t, &all), Vec::<usize>::new());
+        }
+    }
 
     /// The model of `(result.a8 + 1) == 0` that the encoding admits, found by trying every `a8`.
     fn model(broken: bool) -> (Encoded, String, Vec<bool>) {
