@@ -73,7 +73,7 @@ pub fn encode(claims: &[&Expr], known: &ValEnv, types: &TypeEnv) -> Result<Encod
         groups.push(Group { residual, root, clauses: std::mem::take(&mut b.clauses), abstracted: b.abstracted });
     }
     if b.over {
-        return Err(format!("CNF_LIMIT: the claims at this case exceed {MAX_CLAUSES} clauses or {MAX_RESIDUAL_NODES} reduced nodes"));
+        return Err(format!("the claims at this case exceed {MAX_CLAUSES} clauses or {MAX_RESIDUAL_NODES} reduced nodes"));
     }
     Ok(Encoded { vars: b.vars, groups, unknowns: b.unknowns })
 }
