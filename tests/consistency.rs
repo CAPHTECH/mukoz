@@ -208,3 +208,15 @@ fn a_solver_leaves_no_processes_behind() {
     }
     assert!(!pids.iter().any(alive), "still running: {pids:?}");
 }
+
+/// A process-boundary contract is UNSUPPORTED_FEATURE before any program is started.
+#[test]
+fn a_process_contract_starts_no_program() {
+    let dir = tempdir("process");
+    let (solver, ran) = (dir.join("solver"), dir.join("ran"));
+    std::fs::write(&solver, format!("#!/bin/sh\ntouch {}\nexit 1\n", ran.display())).unwrap();
+    std::fs::set_permissions(&solver, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let (code, v) = consistency(&["examples/hello/suite.x86_64.elf.toml", "--gate"], &[("MUKOZ_SAT_SOLVER", &solver)]);
+    assert_eq!((code, v["data"]["undecided"][0]["reason"].as_str()), (10, Some("UNSUPPORTED_FEATURE")), "{v:#}");
+    assert!(!ran.exists(), "the solver was started");
+}

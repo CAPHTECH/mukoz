@@ -175,6 +175,11 @@ fn certify(t: &Tools, cnf: &str, deadline: Instant) -> Result<Vec<u8>, Undecided
     if let Answer::Sat(_) = solve(t, cnf, Some(&proof), deadline)? {
         return Err(("SOLVER_ERROR", "the solver called the refuted claims satisfiable when asked for a proof".into()));
     }
+    let size = std::fs::metadata(&proof).map_err(|e| ("SOLVER_ERROR", format!("reading the proof: {e}")))?.len();
+    if size > MAX_PROOF_BYTES {
+        return Err(("PROOF_LIMIT", format!("the proof has {size} bytes, more than {MAX_PROOF_BYTES}")));
+    }
+    // Read at most the limit + 1 bytes: a process that left the solver's group may still write.
     let mut bytes = Vec::new();
     std::fs::File::open(&proof).and_then(|f| f.take(MAX_PROOF_BYTES + 1).read_to_end(&mut bytes)).map_err(|e| ("SOLVER_ERROR", format!("reading the proof: {e}")))?;
     if bytes.len() as u64 > MAX_PROOF_BYTES {
@@ -212,7 +217,7 @@ fn check_model(ids: &[String], claims: &[&Expr], case: &Case, enc: &Encoded, cnf
         let r = expr::eval(claims[i], &EvalCtx { vars: &env, region_addrs: &BTreeMap::new() });
         if r != Ok(Value::Bool(true)) {
             let values: BTreeMap<&String, String> = env.iter().filter(|(k, _)| enc.unknowns.contains_key(*k)).map(|(k, v)| (k, v.to_string())).collect();
-            return Err(("ENCODER_MISMATCH", format!("internal inconsistency: {} is {r:?} in the evaluator at {values:?}, a model of its exact encoding {}", ids[i], g.residual)));
+            return Err(("ENCODER_MISMATCH", format!("internal inconsistency: {} is {r:?} in the evaluator at {values:?}, a model of its exact encoding {}", ids[i], short(g.residual.to_string()))));
         }
     }
     Ok(())
@@ -248,10 +253,13 @@ pub fn consistency(suite_path: &Path, store: Option<&Store>) -> Result<Json> {
     let mut conflict = Json::Null;
     let mut seen = HashSet::new();
     let (mut checked, mut with_abstraction) = (0, 0);
-    match (contract.boundary, tools()) {
-        (Boundary::Process, _) => undecided.push(json!({ "reason": "UNSUPPORTED_FEATURE", "message": "process-boundary contracts are not checked: their results come from the binding" })),
-        (_, Err((reason, message))) => undecided.push(json!({ "reason": reason, "message": message })),
-        (_, Ok(t)) => {
+    let tools = match contract.boundary {
+        Boundary::Process => Err(("UNSUPPORTED_FEATURE", "process-boundary contracts are not checked: their results come from the binding".into())),
+        Boundary::Routine => tools(),
+    };
+    match tools {
+        Err((reason, message)) => undecided.push(json!({ "reason": reason, "message": message })),
+        Ok(t) => {
             for case in &cases {
                 if limit(deadline).is_err() {
                     undecided.push(json!({ "reason": "TIME_LIMIT", "message": format!("{} of {} cases checked within {} s", checked, cases.len(), TOTAL_LIMIT.as_secs()) }));
