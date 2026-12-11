@@ -50,11 +50,15 @@ impl Drop for Tools {
     }
 }
 
-/// Run `prog args` with `input` on stdin, killing it after `limit`: exit code, stdout and stderr.
-/// Err(true, _) is a timeout (also when the program exits but its output stays open, e.g. held by
-/// a child it left running), Err(false, _) a program that could not be started.
+/// Run `prog args` in a new process group with `input` on stdin: exit code, stdout and stderr.
+/// When the program exits, what is left of its group is killed (before the program is reaped, so
+/// the group id cannot be reused); after `limit` the whole group is. Err(true, _) is a timeout
+/// (also when the output stays open, held by a process that left the group), Err(false, _) a
+/// program that could not be started.
 fn run(prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<(Option<i32>, String, String), (bool, String)> {
+    use std::os::unix::process::CommandExt;
     let mut child = Command::new(prog)
+        .process_group(0)
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -71,23 +75,32 @@ fn run(prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<
         })
     };
     let (out, err) = (read(Box::new(child.stdout.take().unwrap())), read(Box::new(child.stderr.take().unwrap())));
-    let start = Instant::now();
-    let mut status = None;
+    let pid = child.id() as libc::pid_t;
+    let kill_group = || unsafe { libc::kill(-pid, libc::SIGKILL) };
+    // Whether the program has exited, without reaping it.
+    let exited = || {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        unsafe { libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOHANG | libc::WNOWAIT) == 0 && info.si_signo == libc::SIGCHLD }
+    };
+    let (start, mut done) = (Instant::now(), false);
     loop {
-        if status.is_none() {
-            status = child.try_wait().map_err(|e| (false, format!("waiting for `{}`: {e}", prog.display())))?;
+        if !done && exited() {
+            done = true;
+            kill_group();
         }
-        if status.is_some() && out.is_finished() && err.is_finished() {
+        if done && out.is_finished() && err.is_finished() {
             break;
         }
         if start.elapsed() > limit {
+            kill_group();
             let _ = child.kill();
             let _ = child.wait();
             return Err((true, format!("`{}` exceeded {} s", prog.display(), limit.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    Ok((status.and_then(|s| s.code()), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+    let status = child.wait().map_err(|e| (false, format!("waiting for `{}`: {e}", prog.display())))?;
+    Ok((status.code(), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
 }
 
 fn args(a: &[&str]) -> Vec<OsString> {

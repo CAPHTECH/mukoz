@@ -184,3 +184,27 @@ fn a_non_executable_program_on_path_is_skipped() {
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["data"]["verdict"], "CONTRADICTION", "{v:#}");
 }
+
+/// Processes a solver leaves behind, holding its output open or not, are killed with it and do not
+/// hold up the call: its own answer is used (here an UNSAT without a proof file).
+#[test]
+fn a_solver_leaves_no_processes_behind() {
+    if checker().is_none() {
+        return;
+    }
+    let dir = tempdir("leftovers");
+    let (solver, pids) = (dir.join("solver"), dir.join("pids"));
+    let script = format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo leftovers 0; exit 0; }}\ncat >/dev/null\nsleep 30 &\necho $! >> {0}\nsleep 30 >/dev/null 2>&1 &\necho $! >> {0}\nexit 20\n", pids.display());
+    std::fs::write(&solver, script).unwrap();
+    std::fs::set_permissions(&solver, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let (_, v) = consistency(&[FRAME], &[("MUKOZ_SAT_SOLVER", &solver)]);
+    assert_eq!(v["data"]["undecided"][0]["reason"], "SOLVER_ERROR", "{v:#}");
+    let pids: Vec<String> = std::fs::read_to_string(&pids).unwrap().lines().map(str::to_string).collect();
+    assert!(pids.len() >= 2);
+    let alive = |p: &String| Command::new("kill").args(["-0", p]).stderr(std::process::Stdio::null()).status().unwrap().success();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while pids.iter().any(alive) && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    assert!(!pids.iter().any(alive), "still running: {pids:?}");
+}
