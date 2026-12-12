@@ -83,6 +83,38 @@ fn an_access_outside_the_allowed_ranges_stops_the_run() {
     assert_eq!(p.recv()["ok"], true);
 }
 
+/// `mov rax, [rdi]; ret` with only the 8 bytes at 0x7ffe0ffc (they cross a page) readable as data.
+fn page_crossing_read(p: &mut P, from: u64) -> Value {
+    let sentinel = 0x0dea_d000u64;
+    p.send(json!({
+        "op": "run", "isa": "x86_64",
+        "map": [{ "addr": 0x100000, "size": 0x1000, "perm": "rwx" }, { "addr": 0x7ffe0000u64, "size": 0x10000, "perm": "rw" }],
+        "write": [{ "addr": 0x100000, "hex": "488b07c3" }, { "addr": 0x7ffeff00u64, "hex": hex(&sentinel.to_le_bytes()) }],
+        "regs": [["rsp", 0x7ffeff00u64], ["rdi", from]],
+        "entry": 0x100000, "until": sentinel, "insn_limit": 100, "timeout_ms": 1000,
+        "allowed": [[0x100000, 0x101000, 1, 0], [0x7ffef000u64, 0x7ffeff08u64, 1, 1], [0x7ffe0ffcu64, 0x7ffe1004u64, 1, 0]],
+        "code": [[0x100000, 0x100004]]
+    }));
+    p.recv()
+}
+
+/// The engine performs a page-crossing read as two aligned reads around it; only the bytes the
+/// guest reads are checked.
+#[test]
+fn a_page_crossing_read_is_checked_as_the_guest_issued_it() {
+    let mut p = start();
+    let end = page_crossing_read(&mut p, 0x7ffe0ffc);
+    assert!(end["stop"].is_null() && end["error"].is_null(), "{end}");
+    p.send(json!({ "op": "done" }));
+    p.recv();
+    let end = page_crossing_read(&mut p, 0x7ffe0ffb);
+    assert_eq!(end["stop"]["kind"], "access", "{end}");
+    assert_eq!(end["stop"]["addr"], 0x7ffe0ffbu64);
+    assert_eq!(end["stop"]["size"], 8);
+    p.send(json!({ "op": "done" }));
+    p.recv();
+}
+
 /// Run `code` (x86-64) at 0x100000 with a small stack; returns the end event after answering
 /// every event with `answer`.
 fn run_x86(p: &mut P, code: &str, regs: Value, insn_limit: u64, mut answer: impl FnMut(&mut P, &Value) -> &'static str) -> Value {

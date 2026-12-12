@@ -203,6 +203,54 @@ fn check_with_options_supports_fail_fast_modules_and_policy() {
     assert_eq!(api_pol, cli_pol);
 }
 
+/// A library caller may check from several threads at once: every native-routine child must report to
+/// its own caller, so each differential run agrees with the emulator.
+#[cfg(any(all(target_os = "linux", target_arch = "x86_64"), all(target_os = "macos", target_arch = "aarch64")))]
+#[test]
+fn concurrent_native_checks_each_see_their_own_results() {
+    setup();
+    let (binding, artifact, target) = if cfg!(target_os = "linux") {
+        ("binding.x86_64.toml", "fixtures/x86_64/add64.bin", "x86_64/raw/sysv-x86_64/none")
+    } else {
+        ("binding.aarch64_apple.toml", "fixtures/aarch64/add64.bin", "aarch64/raw/apple-arm64/none")
+    };
+    let dir = tempdir("concurrent");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ex = root().join("examples/add64");
+    let suite = dir.join("suite.toml");
+    std::fs::write(
+        &suite,
+        format!(
+            "schema = \"mukoz.suite/1\"\nid = \"concurrent.add64\"\ncontract = {:?}\nbinding = {:?}\nexecutors = [\"emulated\", \"native-routine\"]\n\n[artifact]\npath = {:?}\n\n[generate]\nboundary = \"none\"\nrandom_cases = 200\n",
+            ex.join("contract.toml"),
+            ex.join(binding),
+            root().join(artifact)
+        ),
+    )
+    .unwrap();
+    let policy = dir.join("policy.toml");
+    std::fs::write(
+        &policy,
+        format!(
+            "[[native_trial_zones]]\nid = \"z\"\nartifact_dir = {:?}\nexecutors = [\"native-routine\"]\ntargets = [\"{target}\"]\nrequire_isolation = []\nmax_wall_ms_per_case = 1000\n",
+            root().join("fixtures")
+        ),
+    )
+    .unwrap();
+    let runs: Vec<_> = (0..4)
+        .map(|i| {
+            let (suite, policy, store) = (suite.clone(), policy.clone(), dir.join(format!("store.{i}")));
+            std::thread::spawn(move || {
+                mukoz::api::check_with_options(&suite, None, &store, &mukoz::api::CheckOptions { policy: Some(&policy), ..Default::default() }).unwrap()
+            })
+        })
+        .collect();
+    for r in runs {
+        let v = r.join().unwrap();
+        assert_eq!(v["assessment"]["admission"], "ACCEPT_WITHIN_SCOPE", "{:#}", v["assessment"]);
+    }
+}
+
 #[test]
 fn show_replay_shrink_and_regressions_parity() {
     setup();

@@ -19,12 +19,20 @@ jobs:
       - name: Allow unprivileged user namespaces
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - uses: Swatinem/rust-cache@v2
+      # `mukoz consistency` calls CaDiCaL and xiryu-kernel (public repository CAPHTECH/xiryu,
+      # pinned to v0.3.2); the Test step sets MUKOZ_REQUIRE_SOLVER=1 so their tests fail, not skip,
+      # without them.
+      - name: Install CaDiCaL and xiryu-kernel
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cadical
+          cargo install --locked --git https://github.com/CAPHTECH/xiryu --rev 1ef1a258c2ecab609876f56858a8cc757dc96a30 xiryu-kernel --bin xiryu-kernel
       - name: Build
         run: cargo build --release --locked
       - name: THIRD_PARTY_NOTICES.txt matches Cargo.lock and the SLEIGH notices
         run: python3 tools/third_party_notices.py && git diff --exit-code THIRD_PARTY_NOTICES.txt
       - name: Test
-        run: cargo test --release --locked
+        run: MUKOZ_REQUIRE_SOLVER=1 cargo test --release --locked
       - name: Tier 1 acceptance criteria
         run: python3 tools/tier1.py
       - name: Upload the Tier 1 report

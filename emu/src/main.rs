@@ -355,12 +355,28 @@ fn run_inner(isa: Isa, spec: &Value, st: &Rc<RefCell<State>>) -> Result<(), Stri
         })
         .map_err(ue)?;
     }
-    // Data accesses outside the allowed ranges.
+    // Data accesses outside the allowed ranges. A read that crosses a page is checked as the guest
+    // issued it; Unicorn then performs it as two reads of the same size at the aligned addresses
+    // around it and reports both here, though the guest reads none of their other bytes. Those two
+    // reports are skipped.
     {
         let st = st.clone();
         let allowed = allowed.clone();
+        let page = uc.ctl_get_page_size().map_err(ue)? as u64;
+        let mut split: VecDeque<(u64, usize)> = VecDeque::new();
         uc.add_mem_hook(HookType::MEM_READ | HookType::MEM_WRITE, 0, u64::MAX, move |uc, t, addr, size, _v| {
             let write = matches!(t, MemType::WRITE);
+            if !write {
+                if split.front() == Some(&(addr, size)) {
+                    split.pop_front();
+                    return true;
+                }
+                split.clear();
+                if size > 1 && addr / page != (addr + size as u64 - 1) / page {
+                    let lo = addr & !(size as u64 - 1);
+                    split.extend([(lo, size), (lo + size as u64, size)]);
+                }
+            }
             if !allowed_ok(&allowed, addr, size as u64, write) {
                 let pc = uc.pc_read().unwrap_or(0);
                 st.borrow_mut().set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": size, "pc": pc }));

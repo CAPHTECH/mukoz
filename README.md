@@ -554,8 +554,9 @@ namespaces enabled (on Ubuntu 24.04: `sysctl kernel.apparmor_restrict_unprivileg
 
 The `consistency` tests that need CaDiCaL and `xiryu-kernel` (found as `mukoz consistency` finds
 them) print a structured skip (`{"skipped": ...}` on stderr) and pass when one is missing; with
-`MUKOZ_REQUIRE_SOLVER=1` a missing program fails them instead. CI installs neither program, so
-there they are skipped.
+`MUKOZ_REQUIRE_SOLVER=1` a missing program fails them instead. CI installs both (CaDiCaL from
+Ubuntu, `xiryu-kernel` from a pinned commit of CAPHTECH/xiryu) and runs the default job's tests
+with `MUKOZ_REQUIRE_SOLVER=1`.
 
 ## Repository layout
 

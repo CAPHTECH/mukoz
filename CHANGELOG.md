@@ -53,6 +53,13 @@ ADR-26 to ADR-33).
   accepted by `xiryu-kernel`, otherwise `NO_CONTRADICTION_FOUND` or `UNDECIDED`. Needs the external
   programs `cadical` and `xiryu-kernel` (`MUKOZ_SAT_SOLVER`, `MUKOZ_DRAT_CHECKER`); without them
   the verdict is `UNDECIDED`. No other command changes.
+- 2026-12-12 fix: `native-routine` runs on several threads of one process (`mukoz::api` callers)
+  could report into each other's result page: one got an engine error (a HOLD, or a failed
+  native cross-check in the x86_64 engine qualification). Each child now reports to its own caller.
+- 2026-12-12 fix (`mukoz-emu`, Unicorn): a data read that crosses a page was also reported as the
+  two aligned reads Unicorn splits it into, so an in-bounds read across a page boundary near a
+  region's edge could be a `machine.memory.access` violation (the Phase 8 `find_byte` reference was
+  REJECTed with the Unicorn emulator). The read is now checked once, as the guest issued it.
 
 ## 0.1.0 — 2026-10-05
 
