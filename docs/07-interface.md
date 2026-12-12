@@ -18,21 +18,18 @@
 | `mukoz inspect <file>` | Register a snapshot and return the format-check result and a LoadPlan | No |
 | `mukoz check <suite.toml> [--artifact <file>] [--fail-fast]` | Load → plan → run → assess → admission, in one step | Yes |
 | `mukoz consistency <suite.toml> [--gate] [--store <dir>]` | At each planned case, whether the contract's ensures and frame claims contradict each other; a contradiction only with a checked certificate (ADR-35) | No |
-| `mukoz plan <suite.toml> [--artifact <file>]` | Build and fix a Plan and return its ID | No |
-| `mukoz run <plan-id>` | Run a fixed Plan | Yes |
-| `mukoz assess <run-id>` | Reissue the admission against the current subject context | No |
+| `mukoz expr check <expression>` | Parse an expression and print its normalized form | No |
 | `mukoz show <id> [--page N] [--disasm]` | Partial retrieval of a claim / finding / case / counterexample / trace / diagnostic information | No |
 | `mukoz replay <counterexample-id>` | Re-run a counterexample (if the subject has changed, a diagnosis in the new context) | Yes |
 | `mukoz shrink <counterexample-id>` | Shrink a counterexample while preserving the property and the premises | Yes |
 | `mukoz regressions list <suite.toml>` | List the regression cases for that contract and target | No |
 | `mukoz regressions prune <suite.toml> --case <id>…` | Explicitly remove regression cases. The removal is recorded | No |
-| `mukoz schema list` / `schema print <id>` | Show the input and output schemas | No |
 | `mukoz sfi check <file> [--profile <name>]` | Check every 32-bit word of a raw AArch64 file against an instruction-subset profile (ADR-28). Default profile `aarch64-leaf-v1` | No |
 | `mukoz sfi export [--profile <name>]` | Print the profile's allowlist table as canonical JSON with its sha256, for constrained decoders | No |
 | `mukoz optimize <suite.toml> --artifact <seed> [--budget <checks>] [--out <file>]` | Deletion-only greedy search for a smaller artifact that still gets ACCEPT_WITHIN_SCOPE, with `check` as the oracle (default budget 200 checks) | Yes |
 | `mukoz probe-silicon [--spec <probe.toml>] [--policy <policy.toml>]` | Run probe instruction words on the host CPU in the isolated native child and store the classification as `host/silicon-probe.json` in the store | Yes (probe words only) |
 
-`check` is the composition of `plan`, `run`, and `assess`, and has no separate verdict logic.
+`check` runs the plan, run and assess stages in one step and has no separate verdict logic. Those stages have no commands of their own: `plan`, `run`, `assess` and `schema` are not implemented, and the CLI rejects them as unknown commands (exit 2).
 
 **Implemented commands (2026-10-05):** `check` (`--artifact` `--module <name>=<file>` `--fail-fast` `--gate` `--store` `--policy`. `--module` replaces a module of a link file, chapter 12. `--policy` is the trial-zone Policy; the default is `policy.toml` in the parent directory of the store), `show` (`--page <n>`: long lists in pages of 32 items, with the next command in `_pages`. `--disasm`: disassemble the preceding instructions with Capstone; in a build without Capstone only the display changes), `shrink` (`--budget`, default 400 executions), `replay`, `inspect` (including the load results for ELF and Mach-O), `regressions list` / `prune`, `platform probe` / `show` / `qualify --isa <x86_64|aarch64>`, `expr check`. `plan` / `run` / `assess` / `schema` are not implemented. Running `mukoz` with no arguments prints usage.
 
