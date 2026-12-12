@@ -53,6 +53,12 @@ ADR-26 to ADR-33).
   accepted by `xiryu-kernel`, otherwise `NO_CONTRADICTION_FOUND` or `UNDECIDED`. Needs the external
   programs `cadical` and `xiryu-kernel` (`MUKOZ_SAT_SOLVER`, `MUKOZ_DRAT_CHECKER`); without them
   the verdict is `UNDECIDED`. No other command changes.
+- 2026-12-12 fix: when `consistency` is terminated (Ctrl-C, SIGTERM, SIGHUP, or SIGKILL, e.g. by a
+  caller's timeout), the solver and checker it runs, with anything they started, and its private
+  proof directory (up to 128 MiB) no longer outlive it. `xiryu-kernel` has no time limit of its
+  own and kept running. Each call's process group is now led by a `/bin/sh` guard that kills the
+  group when mukoz ends; a second guard removes the directory. mukoz still ends with the signal's
+  status.
 
 ## 0.1.0 — 2026-10-05
 

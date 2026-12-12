@@ -58,10 +58,30 @@ fn tools() -> Option<PathBuf> {
 
 /// A solver that answers UNSAT to everything and writes a proof that proves nothing.
 fn lying_solver(dir: &Path) -> PathBuf {
-    let p = dir.join("lying-solver");
-    std::fs::write(&p, "#!/bin/sh\n[ \"$1\" = --version ] && { echo lying-solver 0; exit 0; }\ncat >/dev/null\nfor a; do p=$a; done\n[ \"$p\" != - ] && echo 0 > \"$p\"\necho 's UNSATISFIABLE'\nexit 20\n").unwrap();
-    std::fs::set_permissions(&p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
-    p
+    script(&dir.join("lying-solver"), "[ \"$1\" = --version ] && { echo lying-solver 0; exit 0; }\ncat >/dev/null\nfor a; do p=$a; done\n[ \"$p\" != - ] && echo 0 > \"$p\"\necho 's UNSATISFIABLE'\nexit 20\n")
+}
+
+/// An executable `/bin/sh` script with this body.
+fn script(p: &Path, body: &str) -> PathBuf {
+    std::fs::write(p, format!("#!/bin/sh\n{body}")).unwrap();
+    std::fs::set_permissions(p, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    p.to_path_buf()
+}
+
+/// Whether `cond` holds within 5 s.
+fn eventually(cond: impl Fn() -> bool) -> bool {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while !cond() {
+        if std::time::Instant::now() > deadline {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    true
+}
+
+fn alive(pid: &str) -> bool {
+    Command::new("kill").args(["-0", pid]).stderr(std::process::Stdio::null()).status().unwrap().success()
 }
 
 /// A certified contradiction between the named claims; the stored CNF and proof objects are
@@ -172,17 +192,20 @@ fn a_non_executable_program_on_path_is_skipped() {
     std::fs::write(stale.join("cadical"), "#!/bin/sh\necho stale\n").unwrap();
     std::fs::set_permissions(stale.join("cadical"), std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&solver, real.join("cadical")).unwrap();
-    let path = std::env::join_paths([&stale, &real]).unwrap();
+    let (path, tmp) = (std::env::join_paths([&stale, &real]).unwrap(), tempdir("path-tmp"));
     let out = Command::new(env!("CARGO_BIN_EXE_mukoz"))
         .args(["consistency", CHAR_WIDTH])
         .env_remove("MUKOZ_SAT_SOLVER")
         .env("MUKOZ_DRAT_CHECKER", checker)
         .env("PATH", path)
+        .env("TMPDIR", &tmp)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["data"]["verdict"], "CONTRADICTION", "{v:#}");
+    // The private directory, with the proof in it, is removed without `rm` on PATH.
+    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
 }
 
 /// Processes a solver leaves behind, holding its output open or not, are killed with it and do not
@@ -194,28 +217,57 @@ fn a_solver_leaves_no_processes_behind() {
     }
     let dir = tempdir("leftovers");
     let (solver, pids) = (dir.join("solver"), dir.join("pids"));
-    let script = format!("#!/bin/sh\n[ \"$1\" = --version ] && {{ echo leftovers 0; exit 0; }}\ncat >/dev/null\nsleep 30 &\necho $! >> {0}\nsleep 30 >/dev/null 2>&1 &\necho $! >> {0}\nexit 20\n", pids.display());
-    std::fs::write(&solver, script).unwrap();
-    std::fs::set_permissions(&solver, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    script(&solver, &format!("[ \"$1\" = --version ] && {{ echo leftovers 0; exit 0; }}\ncat >/dev/null\nsleep 30 &\necho $! >> {0}\nsleep 30 >/dev/null 2>&1 &\necho $! >> {0}\nexit 20\n", pids.display()));
     let (_, v) = consistency(&[FRAME], &[("MUKOZ_SAT_SOLVER", &solver)]);
     assert_eq!(v["data"]["undecided"][0]["reason"], "SOLVER_ERROR", "{v:#}");
     let pids: Vec<String> = std::fs::read_to_string(&pids).unwrap().lines().map(str::to_string).collect();
     assert!(pids.len() >= 2);
-    let alive = |p: &String| Command::new("kill").args(["-0", p]).stderr(std::process::Stdio::null()).status().unwrap().success();
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    while pids.iter().any(alive) && std::time::Instant::now() < deadline {
-        std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(eventually(|| !pids.iter().any(|p| alive(p))), "still running: {pids:?}");
+}
+
+/// However mukoz ends, SIGKILL included, the checker it runs (which has no time limit of its own)
+/// and the private directory holding the proof do not outlive it: a checker that would sleep for
+/// 30 s is gone within 5 s. The signal goes to mukoz's process group, as Ctrl-C and Kervex's
+/// timeout send it. A catchable signal still ends mukoz with that signal. A run that ends normally
+/// has removed the directory when it exits.
+#[test]
+fn a_killed_run_leaves_no_processes_or_files_behind() {
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    let dir = tempdir("killed");
+    let (solver, pid) = (lying_solver(&dir), dir.join("pid"));
+    let checker = script(&dir.join("checker"), &format!("[ \"$1\" = --protocol ] && {{ echo 'xiryu-kernel protocol 2'; exit 0; }}\n[ -n \"$REJECT\" ] && exit 1\necho $$ > {}\nexec sleep 30\n", pid.display()));
+    let tmp = tempdir("killed-tmp");
+    let left = || std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
+    let mukoz = |reject: &str| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_mukoz"));
+        c.args(["consistency", FRAME]).process_group(0).env("TMPDIR", &tmp).env("MUKOZ_SAT_SOLVER", &solver).env("MUKOZ_DRAT_CHECKER", &checker).env("REJECT", reject).current_dir(env!("CARGO_MANIFEST_DIR"));
+        // Whatever the environment ignores, mukoz starts with the default actions.
+        unsafe { c.pre_exec(|| { for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] { libc::signal(s, libc::SIG_DFL); } Ok(()) }) };
+        c
+    };
+    let out = mukoz("1").output().unwrap();
+    let v: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["data"]["undecided"][0]["reason"], "CERTIFICATE_REJECTED", "{v:#}");
+    assert_eq!(left(), Vec::<std::ffi::OsString>::new());
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGKILL] {
+        let _ = std::fs::remove_file(&pid);
+        let mut run = mukoz("").stdout(std::process::Stdio::null()).spawn().unwrap();
+        assert!(eventually(|| std::fs::read_to_string(&pid).is_ok_and(|p| p.ends_with('\n'))), "signal {sig}: the checker did not start");
+        let p = std::fs::read_to_string(&pid).unwrap().trim().to_string();
+        let private = tmp.join(&left()[0]);
+        assert_eq!(std::fs::read_dir(&private).unwrap().count(), 2, "signal {sig}: the proof and its copy are in {}", private.display());
+        unsafe { libc::kill(-(run.id() as libc::pid_t), sig) };
+        assert_eq!(run.wait().unwrap().signal(), Some(sig));
+        assert!(eventually(|| !alive(&p) && left().is_empty()), "signal {sig}: checker {p} alive: {}, left in TMPDIR: {:?}", alive(&p), left());
     }
-    assert!(!pids.iter().any(alive), "still running: {pids:?}");
 }
 
 /// A process-boundary contract is UNSUPPORTED_FEATURE before any program is started.
 #[test]
 fn a_process_contract_starts_no_program() {
     let dir = tempdir("process");
-    let (solver, ran) = (dir.join("solver"), dir.join("ran"));
-    std::fs::write(&solver, format!("#!/bin/sh\ntouch {}\nexit 1\n", ran.display())).unwrap();
-    std::fs::set_permissions(&solver, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let ran = dir.join("ran");
+    let solver = script(&dir.join("solver"), &format!("touch {}\nexit 1\n", ran.display()));
     let (code, v) = consistency(&["examples/hello/suite.x86_64.elf.toml", "--gate"], &[("MUKOZ_SAT_SOLVER", &solver)]);
     assert_eq!((code, v["data"]["undecided"][0]["reason"].as_str()), (10, Some("UNSUPPORTED_FEATURE")), "{v:#}");
     assert!(!ran.exists(), "the solver was started");
