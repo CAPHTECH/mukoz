@@ -49,6 +49,7 @@ carries the Apache-2.0 license and the NOTICE: both are part of
 | Self-modifying code (changing bytes that already ran) | Executes the new bytes | Engine error `SELF_MODIFYING_CODE`, so `ENGINE_ERROR` and HOLD |
 | An x86 instruction icicle cannot execute | — | Engine error `UNIMPLEMENTED_OP`, so HOLD. A64 reports it as interrupt 1, like Unicorn |
 | A data access that fails after passing the allowed check (unmapped or protected) | `fault` with the faulting access | `fault` with the last checked access |
+| A read outside the allowed ranges on an aarch64 host | Missed when the read hits Unicorn's TLB fast path, which skips the read hook ([../emu/README.md](../emu/README.md)) | Checked by an instrumentation hook before every data access (icicle's JIT is off) |
 
 ## What was verified (linux-x86_64 host, one run each)
 

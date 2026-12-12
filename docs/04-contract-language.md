@@ -49,20 +49,31 @@ mul     := unary ("*" unary)*
 unary   := "~" unary | postfix
 postfix := primary ("[" expr "]")*
 primary := path | literal | call | "(" expr ")"
-        | "forall" IDENT "in" expr ".." expr ":" expr
+        | ("forall" | "count" | "join") IDENT "in" bitor ".." bitor ":" expr
 path    := IDENT ("." IDENT)*
 call    := IDENT "(" (expr ("," expr)*)? ")"
 literal := "true" | "false"
-        | "bv" WIDTH "(" (HEX | DEC) ")"      # bv64(0xff), bv8(10)
-        | 'b"' ... '"'                         # bytes, with \n and \xNN escapes
+        | "bv" WIDTH "(" "-"? (HEX | DEC) ")" # bv64(0xff), bv8(10), bv16(-1); WIDTH is 8, 16, 32 or 64
+        | 'b"' ... '"'                         # bytes, with \n \t \r \0 \\ \" and \xNN escapes
         | 'hex"' HEXDIGITS '"'                 # bytes
+        | HEX | DEC                            # only as the width / bit arguments of zext, sext, extract
 ```
 
 - `+ - * & | ^ ~` apply only to bv operands of the same width. **There is no implicit width conversion.**
-- Ordered comparisons must always name their signedness interpretation: `ult ule ugt uge slt sle sgt sge`. There is no `<` symbol.
-- Other functions: `ite(c, a, b)`, `zext(x, 64)`, `sext(x, 64)`, `extract(x, hi, lo)`, `shl(x, n)`, `lshr(x, n)`, `ashr(x, n)`, `len(b)` (bv64), `slice(b, off, n)`, `concat(a, b)`.
+- Ordered comparisons must always name their signedness interpretation: `ult ule ugt uge slt sle sgt sge` (two bv operands of the same width; bool). There is no `<` symbol.
+- Other functions (`x`, `y`: bv; `b`: bytes):
+  - `ite(c, a, b)`: `c` bool, `a` and `b` of the same type. Only the selected branch is evaluated.
+  - `zext(x, N)`, `sext(x, N)`: `N` is an integer literal 8, 16, 32 or 64, not below the width of `x`.
+  - `extract(x, hi, lo)`: bits `hi..lo` of `x`; integer literals with `hi` below the width of `x` and `hi − lo + 1` = 8, 16, 32 or 64 (the result width).
+  - `shl(x, n)`, `lshr(x, n)`, `ashr(x, n)`: `n` has the width of `x`; a shift by the width or more gives 0 (`ashr` of a negative `x`: all ones).
+  - `udiv(x, y)`, `urem(x, y)`: unsigned quotient and remainder. `sdiv(x, y)`, `srem(x, y)`: two's-complement signed; the quotient is truncated toward zero and the remainder has the sign of `x`; `sdiv(MIN, −1)` is MIN and `srem(MIN, −1)` is 0. Operands of the same width; the result has that width. A divisor of 0 is an evaluation error (INCONCLUSIVE) for all four.
+  - `len(b)` (bv64), `slice(b, off, n)` (`off` and `n` bv64; out of range is an evaluation error), `concat(a, b)` (two bytes).
+  - `le_bytes(x)`: `x` as width/8 bytes, little-endian.
+  - `dec(x)` and `u16le` / `u32le` / `u64le(b, off)`: §4.10. `addr(<region>)` (bv64): only in a Binding's `[arguments]` (§4.6).
+  - Mukoz Enterprise builds (`--features enterprise`) add `fold` and IEEE-754 builtins ([enterprise/README.md](../enterprise/README.md)); other builds reject them with `ENTERPRISE_FEATURE_REQUIRED`.
 - `b[i]` is the i-th element of bytes (bv8). An out-of-range index is an evaluation error and counts as neither success nor failure (`EVALUATION_ERROR` → the claim is INCONCLUSIVE).
-- `forall i in lo..hi: p` is a bounded quantification over the half-open interval `[lo, hi)`. `i` is bv64. The length of the range must not exceed the Suite limit (default 65,536).
+- `forall i in lo..hi: p` is a bounded quantification over the half-open interval `[lo, hi)`. `i` is bv64. `count i in lo..hi: p` is the number of `i` for which `p` holds (bv64). `join i in lo..hi: e` concatenates the bytes `e` for each `i` (at most 1 MiB). The range may be at most 65,536 long (a fixed limit; longer is an evaluation error); an empty range gives true, 0 and empty bytes.
+- `and` and `or` evaluate both operands, so an evaluation error on either side is never hidden. Guard a partial operation (division, index, slice) with `ite`, not with `and`.
 - `==` works on bv, bool, and bytes. Comparing bytes requires equal length and all bytes equal.
 
 ### Variable namespaces

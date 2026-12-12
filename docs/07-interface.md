@@ -3,7 +3,7 @@
 ## 7.1 Policy
 
 - The MVP interface is only a **CLI that outputs JSON**. AI agents, humans, and CI all use the same CLI. A Rust program can also call the same `check` through the library (§7.7); it has no other verdict logic.
-- Every command returns the same JSON envelope (7.3). Human-readable display is produced from the same data with `--format text`. The display side does not hold admission logic.
+- Every command prints the same JSON envelope (7.3) on stdout; there is no other output format (no `--format` option). `mukoz` without a command, with an unknown command or option, or with `--help` prints the usage on stderr instead (exit 2, or 0 for `--help`). A display built on the envelope holds no admission logic.
 - JSON-RPC (stdio) and MCP are later extensions that expose the same operations over a different transport (chapter 10).
 - The CLI cannot run arbitrary shell, run arbitrary host paths, change Policy, change signing or OS settings, or deploy.
 - There is no dependency on an LLM SDK or API key.
@@ -103,9 +103,11 @@ This is an illustrative shape, not measured output.
 | Exit code | Meaning |
 |---|---|
 | 0 | The operation completed (default; unrelated to the admission) |
-| 2 | Usage or input error |
-| 3 | Internal Mukoz error |
-| 4 | Saving the evidence failed |
+| 1 | `platform qualify`: the qualification ran and did not pass. `sfi check`: the file has a violation |
+| 2 | Usage or input error, and any other failure not listed under 4, including a failed write to the store (`check`, `consistency --store`, `shrink`, …) |
+| 4 | The store directory cannot be opened or created (`check`, `consistency --store`, `platform probe` / `show` / `qualify`; the other commands give 2). Also `platform probe` when storing its record fails, and `platform qualify` (except a missing or unknown `--isa`: 2) and `probe-silicon` on any error |
+
+No code path returns 3. An internal error that panics ends the process with Rust's panic status 101 and prints no envelope.
 
 To turn the admission into an exit code in CI, add `--gate`. Only then are ACCEPT_WITHIN_SCOPE = 0, HOLD = 10, and REJECT = 11 returned. Without `--gate`, the admission and the exit code are not mixed.
 
