@@ -15,7 +15,7 @@ The procedure an AI agent follows to generate or fix a binary without source and
 5. Go back to 2
 ```
 
-- The output is always `{api_version, command, ok, data, errors[{code,message}]}`. **For usage or input errors (missing file, contract type error, etc.) the output is `ok: false`, `data: null`**, and the reason is in `errors`. In that case nothing is run and nothing is added to the store. Exit codes are 0 (a verdict was produced), 2 (usage or input error), 4 (the store cannot be opened). With `--gate`: ACCEPT_WITHIN_SCOPE=0, HOLD=10, REJECT=11.
+- Once a command runs, the output is `{api_version, command, ok, data, errors[{code,message}]}`. **For input errors (missing file, contract type error, etc.) the output is `ok: false`, `data: null`**, and the reason is in `errors`. In that case nothing is run and nothing is added to the store. A usage error (no command, an unknown command or option) prints the usage on stderr and no envelope. Exit codes for `check` are 0 (a verdict was produced), 2 (usage or input error, including a failed write to the store), 4 (the store cannot be opened); the other commands' codes are in docs/07 §7.4. With `--gate`: ACCEPT_WITHIN_SCOPE=0, HOLD=10, REJECT=11.
 - Use `--fail-fast` to iterate quickly. Do not use it when confirming a pass (with it the admission never becomes ACCEPT).
 - Earlier counterexamples are run first, automatically, as regression cases (keep using the same `--store`).
 
