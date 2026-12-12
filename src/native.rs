@@ -583,6 +583,8 @@ impl Drop for Shm {
     }
 }
 
+/// The shared result page, for the child's signal handler and exit path. Only the child sets it
+/// (in its own copy after `fork`): the parent may run several routines at once on different threads.
 static SHM_ADDR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn shm_put(i: usize, v: u64) {
@@ -763,7 +765,7 @@ pub fn exec(image: &Image, stack_bytes: u64, rs: RoutineSetup, wall_ms: u64) -> 
     let Some(shm) = Shm::new(SHM_HEADER + data_len.max(1)) else {
         return blank(Stop::SetupError { error: "mmap of the result area failed".into() });
     };
-    SHM_ADDR.store(shm.ptr as usize, std::sync::atomic::Ordering::Relaxed);
+    let shm_addr = shm.ptr as usize;
     let stack = l.stack(stack_bytes);
     let entry_sp = rs.entry_sp;
     let pages = image_pages(&image.segments, l.page);
@@ -777,6 +779,7 @@ pub fn exec(image: &Image, stack_bytes: u64, rs: RoutineSetup, wall_ms: u64) -> 
     let sb = Sandbox { as_bytes: None, ..Sandbox::trial(root.clone(), cpu_s) };
     let applied = sb.applied();
     let exit = host::run(&sb, wall_ms, &[], move || unsafe {
+        SHM_ADDR.store(shm_addr, std::sync::atomic::Ordering::Relaxed);
         if let Err(step) = map_guest(&pages, segments, stack, regions, l.page).and_then(|_| prepare(entry, entry_sp, &regs_in)).and_then(|_| install_handlers()) {
             return setup_fail(step);
         }
