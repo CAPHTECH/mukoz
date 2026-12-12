@@ -30,9 +30,10 @@ fn consistency(args: &[&str], env: &[(&str, &Path)]) -> (i32, Value) {
 
 /// The program mukoz would use, if it exists.
 fn program(env: &str, name: &str) -> Option<PathBuf> {
-    if let Some(p) = std::env::var_os(env) {
-        return Some(p.into());
-    }
+    std::env::var_os(env).map(PathBuf::from).or_else(|| on_path(name))
+}
+
+fn on_path(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&std::env::var_os("PATH")?).map(|d| d.join(name)).find(|p| p.is_file())
 }
 
@@ -192,20 +193,17 @@ fn a_non_executable_program_on_path_is_skipped() {
     std::fs::write(stale.join("cadical"), "#!/bin/sh\necho stale\n").unwrap();
     std::fs::set_permissions(stale.join("cadical"), std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
     std::os::unix::fs::symlink(&solver, real.join("cadical")).unwrap();
-    let (path, tmp) = (std::env::join_paths([&stale, &real]).unwrap(), tempdir("path-tmp"));
+    let path = std::env::join_paths([&stale, &real]).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_mukoz"))
         .args(["consistency", CHAR_WIDTH])
         .env_remove("MUKOZ_SAT_SOLVER")
         .env("MUKOZ_DRAT_CHECKER", checker)
         .env("PATH", path)
-        .env("TMPDIR", &tmp)
         .current_dir(env!("CARGO_MANIFEST_DIR"))
         .output()
         .unwrap();
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["data"]["verdict"], "CONTRADICTION", "{v:#}");
-    // The private directory, with the proof in it, is removed without `rm` on PATH.
-    assert_eq!(std::fs::read_dir(&tmp).unwrap().count(), 0);
 }
 
 /// Processes a solver leaves behind, holding its output open or not, are killed with it and do not
@@ -229,18 +227,21 @@ fn a_solver_leaves_no_processes_behind() {
 /// and the private directory holding the proof do not outlive it: a checker that would sleep for
 /// 30 s is gone within 5 s. The signal goes to mukoz's process group, as Ctrl-C and Kervex's
 /// timeout send it. A catchable signal still ends mukoz with that signal. A run that ends normally
-/// has removed the directory when it exits.
+/// has removed the directory when it exits. PATH holds only what the fake programs use, not `rm`.
 #[test]
 fn a_killed_run_leaves_no_processes_or_files_behind() {
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     let dir = tempdir("killed");
     let (solver, pid) = (lying_solver(&dir), dir.join("pid"));
     let checker = script(&dir.join("checker"), &format!("[ \"$1\" = --protocol ] && {{ echo 'xiryu-kernel protocol 2'; exit 0; }}\n[ -n \"$REJECT\" ] && exit 1\necho $$ > {}\nexec sleep 30\n", pid.display()));
-    let tmp = tempdir("killed-tmp");
+    let (tmp, bin) = (tempdir("killed-tmp"), tempdir("killed-bin"));
+    for name in ["cat", "sleep"] {
+        std::os::unix::fs::symlink(on_path(name).unwrap(), bin.join(name)).unwrap();
+    }
     let left = || std::fs::read_dir(&tmp).unwrap().map(|e| e.unwrap().file_name()).collect::<Vec<_>>();
     let mukoz = |reject: &str| {
         let mut c = Command::new(env!("CARGO_BIN_EXE_mukoz"));
-        c.args(["consistency", FRAME]).process_group(0).env("TMPDIR", &tmp).env("MUKOZ_SAT_SOLVER", &solver).env("MUKOZ_DRAT_CHECKER", &checker).env("REJECT", reject).current_dir(env!("CARGO_MANIFEST_DIR"));
+        c.args(["consistency", FRAME]).process_group(0).env("PATH", &bin).env("TMPDIR", &tmp).env("MUKOZ_SAT_SOLVER", &solver).env("MUKOZ_DRAT_CHECKER", &checker).env("REJECT", reject).current_dir(env!("CARGO_MANIFEST_DIR"));
         // Whatever the environment ignores, mukoz starts with the default actions.
         unsafe { c.pre_exec(|| { for s in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] { libc::signal(s, libc::SIG_DFL); } Ok(()) }) };
         c

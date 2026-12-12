@@ -42,18 +42,20 @@ struct Tools {
     checker_sha256: String,
     /// Private directory (mode 0700) for proof files; removed on drop, else by `remover`.
     dir: PathBuf,
-    /// The read end of a pipe whose write end (`held`, close-on-exec) only this process holds:
-    /// every `guard` reads EOF when `held` is dropped or this process ends, however it ends
-    /// (SIGKILL included), and only then.
+    /// The read end of a pipe whose write end (`_held`, close-on-exec) this process keeps open:
+    /// every `guard` reads EOF when this process ends, however it ends (SIGKILL included). A copy
+    /// of the write end in a process that does not exec (a fork of a host of `api`; on macOS also
+    /// a program another thread spawns while the pipe is made) delays that until the copy is
+    /// closed, so nothing on the normal path waits for EOF.
     alive: PipeReader,
-    held: Option<PipeWriter>,
+    _held: PipeWriter,
     remover: Child,
 }
 
 impl Drop for Tools {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
-        self.held = None;
+        let _ = self.remover.kill();
         let _ = self.remover.wait();
     }
 }
@@ -93,13 +95,11 @@ impl Drop for Group {
 
 /// Run `prog args` in a new process group with `input` on stdin: exit code, stdout and stderr.
 /// When the program exits, what is left of its group is killed; after `limit` the whole group is;
-/// and if mukoz ends first, however it ends, the group's guard kills it. Err(true, _) is a timeout
-/// (also when the output stays open, held by a process that left the group), Err(false, _) a
-/// program that could not be started.
-fn run(alive: &PipeReader, prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<(Option<i32>, String, String), (bool, String)> {
+/// and if mukoz ends first, however it ends, the group's guard kills it.
+fn run(alive: &PipeReader, prog: &Path, args: &[OsString], input: &[u8], limit: Duration) -> Result<(Option<i32>, String, String), (Failed, String)> {
     use std::os::unix::process::CommandExt;
-    let cannot_start = |e| (false, format!("cannot start `{}` ({e})", prog.display()));
-    let group = Group(guard(alive, "kill -s KILL 0", prog).map_err(cannot_start)?);
+    let cannot_start = |e| (Failed::Start, format!("cannot start `{}` ({e})", prog.display()));
+    let group = Group(guard(alive, "kill -s KILL 0", prog).map_err(|e| (Failed::Guard, format!("cannot start `/bin/sh`, the guard of `{}` ({e})", prog.display())))?);
     // Joining the group happens before exec, while the child still holds the write end of
     // `alive`: if mukoz ends meanwhile, the guard's kill finds the program in the group.
     let mut child = Command::new(prog)
@@ -139,12 +139,23 @@ fn run(alive: &PipeReader, prog: &Path, args: &[OsString], input: &[u8], limit: 
             group.kill();
             let _ = child.kill();
             let _ = child.wait();
-            return Err((true, format!("`{}` exceeded {} s", prog.display(), limit.as_secs())));
+            return Err((Failed::Late, format!("`{}` exceeded {} s", prog.display(), limit.as_secs())));
         }
         std::thread::sleep(Duration::from_millis(1));
     }
-    let status = child.wait().map_err(|e| (false, format!("waiting for `{}`: {e}", prog.display())))?;
+    let status = child.wait().map_err(|e| (Failed::Start, format!("waiting for `{}`: {e}", prog.display())))?;
     Ok((status.code(), out.join().unwrap_or_default(), err.join().unwrap_or_default()))
+}
+
+/// Why `run` gave no answer.
+#[derive(PartialEq)]
+enum Failed {
+    /// The limit passed (also when the output stays open, held by a process that left the group).
+    Late,
+    /// The program could not be started or waited for.
+    Start,
+    /// Its guard could not be started.
+    Guard,
 }
 
 fn args(a: &[&str]) -> Vec<OsString> {
@@ -159,12 +170,14 @@ fn tools() -> Result<Tools, Undecided> {
     let solver_version = match run(&alive, &solver, &args(&["--version"]), b"", CALL_LIMIT) {
         Ok((Some(0), out, _)) => out.trim().to_string(),
         Ok((code, _, err)) => return Err(("SOLVER_UNAVAILABLE", format!("`{} --version` exited with {code:?}: {}", solver.display(), err.trim()))),
+        Err((Failed::Guard, m)) => return Err(("SOLVER_UNAVAILABLE", m)),
         Err((_, m)) => return Err(("SOLVER_UNAVAILABLE", format!("{m}; install CaDiCaL or set MUKOZ_SAT_SOLVER"))),
     };
     let checker = crate::emu::program_path("MUKOZ_DRAT_CHECKER", "xiryu-kernel");
     match run(&alive, &checker, &args(&["--protocol"]), b"", CALL_LIMIT) {
         Ok((Some(0), out, _)) if out.trim() == CHECKER_PROTOCOL => {}
         Ok((code, out, _)) => return Err(("CHECKER_UNAVAILABLE", format!("`{} --protocol` exited with {code:?} and printed {:?}, not `{CHECKER_PROTOCOL}`", checker.display(), out.trim()))),
+        Err((Failed::Guard, m)) => return Err(("CHECKER_UNAVAILABLE", m)),
         Err((_, m)) => return Err(("CHECKER_UNAVAILABLE", format!("{m}; install xiryu-kernel or set MUKOZ_DRAT_CHECKER"))),
     }
     let checker_sha256 = std::fs::read(&checker).map(|b| sha256_hex(&b)).map_err(|e| ("CHECKER_UNAVAILABLE", format!("reading `{}`: {e}", checker.display())))?;
@@ -172,14 +185,14 @@ fn tools() -> Result<Tools, Undecided> {
     static N: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!("mukoz-consistency-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
     std::os::unix::fs::DirBuilderExt::mode(&mut std::fs::DirBuilder::new(), 0o700).create(&dir).map_err(|e| ("TEMP_DIR_UNAVAILABLE", format!("creating {}: {e}", dir.display())))?;
-    // Removes the directory when mukoz ends before dropping `Tools`, however it ends (PATH may
-    // lack `rm`). A second try covers a solver that creates its proof file there while its own
-    // guard is killing it.
+    // Removes the directory when mukoz ends, however it ends, before dropping `Tools` (which kills
+    // it); PATH may lack `rm`. A second try covers a solver that creates its proof file there
+    // while its own guard is killing it.
     let remover = guard(&alive, "PATH=$PATH:/bin:/usr/bin; rm -rf -- \"$0\" || { sleep 1; rm -rf -- \"$0\"; }", &dir).map_err(|e| {
         let _ = std::fs::remove_dir_all(&dir);
         ("TEMP_DIR_UNAVAILABLE", format!("starting the remover of {}: {e}", dir.display()))
     })?;
-    Ok(Tools { solver, solver_version, checker, checker_sha256, dir, alive, held: Some(held), remover })
+    Ok(Tools { solver, solver_version, checker, checker_sha256, dir, alive, _held: held, remover })
 }
 
 enum Answer {
@@ -200,7 +213,7 @@ fn solve(t: &Tools, cnf: &str, proof: Option<&Path>, deadline: Instant) -> Resul
     let limit = limit(deadline)?;
     let mut a = args(&["-q", "--no-binary", "-t", &limit.as_secs().max(1).to_string(), "-"]);
     a.extend(proof.map(OsString::from));
-    let (code, out, err) = run(&t.alive, &t.solver, &a, cnf.as_bytes(), limit).map_err(|(late, m)| (if late { "SOLVER_LIMIT" } else { "SOLVER_UNAVAILABLE" }, m))?;
+    let (code, out, err) = run(&t.alive, &t.solver, &a, cnf.as_bytes(), limit).map_err(|(f, m)| (if f == Failed::Late { "SOLVER_LIMIT" } else { "SOLVER_UNAVAILABLE" }, m))?;
     match code {
         Some(20) => Ok(Answer::Unsat),
         Some(10) => {
@@ -249,7 +262,7 @@ fn certify(t: &Tools, cnf: &str, deadline: Instant) -> Result<Vec<u8>, Undecided
     match run(&t.alive, &t.checker, &a, cnf.as_bytes(), limit(deadline)?) {
         Ok((Some(0), out, _)) if out.trim() == VERIFIED => Ok(bytes),
         Ok((code, out, err)) => Err(("CERTIFICATE_REJECTED", format!("the checker exited with {code:?}: {}", format!("{} {}", out.trim(), err.trim()).trim()))),
-        Err((late, m)) => Err((if late { "CHECKER_LIMIT" } else { "CHECKER_UNAVAILABLE" }, m)),
+        Err((f, m)) => Err((if f == Failed::Late { "CHECKER_LIMIT" } else { "CHECKER_UNAVAILABLE" }, m)),
     }
 }
 
