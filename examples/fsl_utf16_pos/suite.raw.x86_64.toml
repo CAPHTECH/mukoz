@@ -1,0 +1,49 @@
+schema = "mukoz.suite/1"
+id = "fsl.lsp.utf16_line_col.raw.x86_64"
+contract = "contract.toml"
+binding = "binding.raw.x86_64.toml"
+executors = ["emulated"]
+
+[artifact]
+path = "utf16_line_col.x86_64.bin"
+
+[generate]
+seed = "20261215"
+boundary = "product"
+random_cases = 512
+
+[generate.vars.src]
+values = [
+  "",
+  "0a",
+  "0a0a0a",
+  "0a0b414243444546",
+  "737065632053207b7d",
+  "2f2f20f09f98800a737065632043616665207b207374617465207b2076616c75653a20496e74207d207d",
+  "66736c20350a726571756972656d656e74732052207b20676c6f7373617279207b20436c61696d203d20e794b3e8ab8b207d207d",
+  "f09f9880f0908080f48fbfbf",
+  "e381820af09f988041c3a9e38182"
+]
+pieces = [
+  "0a:60",
+  "0b:25",
+  "20:80",
+  "7370656320:40",
+  "7374617465207b20783a20496e74207d0a:40",
+  "41:50",
+  "7f:20",
+  "c280:30",
+  "c3a9:30",
+  "dfbf:20",
+  "e38182:40",
+  "e697a5e69cace8aa9e:30",
+  "efbfbf:20",
+  "f09f9880:40",
+  "f0908080:25",
+  "f48fbfbf:25"
+]
+
+[limits]
+instructions_per_case = 200000
+wall_ms_per_case = 1000
+min_admitted_cases = 100

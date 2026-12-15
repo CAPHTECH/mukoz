@@ -1,0 +1,34 @@
+schema = "mukoz.contract/1"
+id = "fsl.lsp.utf16_line_col"
+boundary = "routine"
+
+[inputs]
+src = { type = "bytes", max_len = 512 }
+
+[results]
+pos = "bv64"
+
+# Valid RFC 3629 UTF-8 precondition (matching the `&str` invariant of
+# `fsl_lsp::index::position_at_offset` in fsl/rust/fsl-lsp/src/index.rs).
+[[requires]]
+id = "valid_utf8"
+expr = "forall i in bv64(0)..len(input.src): ite(((input.src[i] & bv8(0xc0)) == bv8(0x80)), ite(ult(i, bv64(1)), false, ite(not ((input.src[i - bv64(1)] & bv8(0xc0)) == bv8(0x80)), ugt(ite(ult(input.src[i - bv64(1)], bv8(0x80)), bv64(1), ite(ult(input.src[i - bv64(1)], bv8(0xc2)), bv64(0), ite(ult(input.src[i - bv64(1)], bv8(0xe0)), bv64(2), ite(ult(input.src[i - bv64(1)], bv8(0xf0)), bv64(3), ite(ult(input.src[i - bv64(1)], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(1)), ite(ult(i, bv64(2)), false, ite(not ((input.src[i - bv64(2)] & bv8(0xc0)) == bv8(0x80)), ugt(ite(ult(input.src[i - bv64(2)], bv8(0x80)), bv64(1), ite(ult(input.src[i - bv64(2)], bv8(0xc2)), bv64(0), ite(ult(input.src[i - bv64(2)], bv8(0xe0)), bv64(2), ite(ult(input.src[i - bv64(2)], bv8(0xf0)), bv64(3), ite(ult(input.src[i - bv64(2)], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(2)), ite(ult(i, bv64(3)), false, ite(not ((input.src[i - bv64(3)] & bv8(0xc0)) == bv8(0x80)), ugt(ite(ult(input.src[i - bv64(3)], bv8(0x80)), bv64(1), ite(ult(input.src[i - bv64(3)], bv8(0xc2)), bv64(0), ite(ult(input.src[i - bv64(3)], bv8(0xe0)), bv64(2), ite(ult(input.src[i - bv64(3)], bv8(0xf0)), bv64(3), ite(ult(input.src[i - bv64(3)], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(3)), false)))))), ite(ite(ult(input.src[i], bv8(0x80)), bv64(1), ite(ult(input.src[i], bv8(0xc2)), bv64(0), ite(ult(input.src[i], bv8(0xe0)), bv64(2), ite(ult(input.src[i], bv8(0xf0)), bv64(3), ite(ult(input.src[i], bv8(0xf5)), bv64(4), bv64(0)))))) == bv64(0), false, ite(ugt(i + ite(ult(input.src[i], bv8(0x80)), bv64(1), ite(ult(input.src[i], bv8(0xc2)), bv64(0), ite(ult(input.src[i], bv8(0xe0)), bv64(2), ite(ult(input.src[i], bv8(0xf0)), bv64(3), ite(ult(input.src[i], bv8(0xf5)), bv64(4), bv64(0)))))), len(input.src)), false, ite(ult(ite(ult(input.src[i], bv8(0x80)), bv64(1), ite(ult(input.src[i], bv8(0xc2)), bv64(0), ite(ult(input.src[i], bv8(0xe0)), bv64(2), ite(ult(input.src[i], bv8(0xf0)), bv64(3), ite(ult(input.src[i], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(2)), true, ite(ult(input.src[i + bv64(1)], ite(input.src[i] == bv8(0xe0), bv8(0xa0), ite(input.src[i] == bv8(0xf0), bv8(0x90), bv8(0x80)))), false, ite(ugt(input.src[i + bv64(1)], ite(input.src[i] == bv8(0xed), bv8(0x9f), ite(input.src[i] == bv8(0xf4), bv8(0x8f), bv8(0xbf)))), false, ite(ult(ite(ult(input.src[i], bv8(0x80)), bv64(1), ite(ult(input.src[i], bv8(0xc2)), bv64(0), ite(ult(input.src[i], bv8(0xe0)), bv64(2), ite(ult(input.src[i], bv8(0xf0)), bv64(3), ite(ult(input.src[i], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(3)), true, ite(not ((input.src[i + bv64(2)] & bv8(0xc0)) == bv8(0x80)), false, ite(ult(ite(ult(input.src[i], bv8(0x80)), bv64(1), ite(ult(input.src[i], bv8(0xc2)), bv64(0), ite(ult(input.src[i], bv8(0xe0)), bv64(2), ite(ult(input.src[i], bv8(0xf0)), bv64(3), ite(ult(input.src[i], bv8(0xf5)), bv64(4), bv64(0)))))), bv64(4)), true, ((input.src[i + bv64(3)] & bv8(0xc0)) == bv8(0x80)))))))))))"
+
+# Low 32 bits: zero-based LSP line index (count of 0x0A newline bytes).
+[[ensures]]
+id = "line_count"
+expr = "extract(result.pos, 31, 0) == extract(count i in bv64(0)..len(input.src): input.src[i] == bv8(0x0a), 31, 0)"
+
+# High 32 bits: zero-based LSP UTF-16 code unit column after the last 0x0A byte.
+# In valid UTF-8, every non-continuation byte ((b & 0xc0) != 0x80) starts a scalar
+# value (+1 UTF-16 unit), and every 4-byte lead (b >= 0xf0) encodes a supplementary
+# codepoint U+10000..U+10FFFF (+1 extra surrogate-pair UTF-16 unit).
+[[ensures]]
+id = "utf16_column"
+expr = "extract(result.pos, 63, 32) == extract((count i in bv64(0)..len(input.src): (input.src[i] != bv8(0x0a)) and ((input.src[i] & bv8(0xc0)) != bv8(0x80)) and (forall j in (i + bv64(1))..len(input.src): input.src[j] != bv8(0x0a))) + (count i in bv64(0)..len(input.src): uge(input.src[i], bv8(0xf0)) and (forall j in (i + bv64(1))..len(input.src): input.src[j] != bv8(0x0a))), 31, 0)"
+
+[effects]
+allow = []
+
+[termination]
+kind = "must_return"

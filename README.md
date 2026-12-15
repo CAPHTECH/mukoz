@@ -60,8 +60,10 @@ observed, not on how the binary was made ([docs/01](docs/01-concept.md)). It fit
      relies on the upper bits of narrow arguments;
    - code that assumes alignment, because the start of each region shifts from case to case.
 
-   Functions in ELF relocatable objects (`.o`) can be checked directly, as long as they need no
-   relocation. In the generation-loop trial, an agent took a C program with six seeded defects
+   Functions in ELF relocatable objects (`.o`) can be checked directly, including intra-object
+   references to read-only `.rodata*` constants (external calls and writable `.data`/`.bss`
+   remain `HOLD`: `UNRESOLVED_DEPENDENCY`). In the generation-loop trial, an agent took a C
+   program with six seeded defects
    from `REJECT` to `ACCEPT_WITHIN_SCOPE`. It was told to work only from its directory and from
    Mukoz's output ([selfcheck/genloop](selfcheck/genloop/2026-10-05/README.md)).
 2. **Changing binaries without source.** Patch a legacy or third-party binary, then check that it
@@ -117,7 +119,7 @@ What works on a Linux x86-64 host:
 |---|---|
 | Targets | x86-64 and AArch64 machine-code routines (SysV, AAPCS64, Apple arm64 ABI); static Linux ELF processes (x86-64, AArch64); Mach-O arm64 executables (`darwin-stdio/1`); functions of ELF relocatable objects; programs split into modules (link files with boundary monitors) |
 | Executors | `emulated` (a separate emulator program, qualified on each host by known-answer tests); `native-routine` and `native-process` (the real CPU and kernel, inside a sandbox, only where an owner policy allows); differential tests between emulated and native execution |
-| Commands | `check`, `consistency`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check`, `sfi`, `optimize`, `probe-silicon` |
+| Commands | `check`, `compare`, `consistency`, `show`, `replay`, `shrink`, `inspect`, `regressions`, `platform`, `expr check`, `sfi`, `optimize`, `probe-silicon` |
 
 Not implemented:
 
@@ -367,6 +369,7 @@ form.
 | `copy`, `strlen`, `checked_inc` | Memory regions with access rights; `requires`; state that must not change |
 | `hello`, `todo` | Processes: stdout, argv, files and exit status, as raw images, static ELF and Mach-O; native differential runs |
 | `link_sum3`, `link_copy2` | Programs from several modules, with boundary monitors that assign blame to the caller or the callee |
+| `fsl_utf16_pos` | Raw `.bin` to safe Rust ELF `.o` optimization feedback loop (`check`, `inspect --disasm`, `compare --max-insn-ratio`) on an `fsl-lsp` UTF-8 to UTF-16 line/column routine |
 
 ## Generating binaries with an AI agent
 
@@ -451,12 +454,13 @@ completed, not that the subject passed.
 
 | Command | Purpose |
 |---|---|
-| `mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]… [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Load, plan, run, judge and assess, in one step |
+| `mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]… [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Load, plan, run, judge and assess, in one step (including dynamic `instruction_stats`) |
+| `mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Run reference and candidate on the shared planned scope, check bit-exact output and memory equivalence (`equivalence.outputs`), and compare code size and dynamic instructions |
 | `mukoz consistency <suite.toml> [--gate] [--store <dir>]` | Whether the contract's claims contradict each other at a planned case; `CONTRADICTION` only with an UNSAT certificate checked by `xiryu-kernel` (needs `cadical` and `xiryu-kernel`; ADR-35) |
 | `mukoz show <id> [--page <n>] [--disasm]` | A run, finding or counterexample, down to its instruction trace, in pages |
 | `mukoz shrink <counterexample-id> [--budget <executions>]` | Shrink a counterexample while keeping the property, the reason and every `requires` |
 | `mukoz replay <counterexample-id> [--artifact <file>]` | Rerun one counterexample, for example on a fixed binary |
-| `mukoz inspect <file>` | Format check, entry point and load plan of an artifact |
+| `mukoz inspect <file> [--symbol <fn>] [--isa <x86_64\|aarch64>] [--disasm]` | Format check, entry point, load plan, and optional diagnostic disassembly of a raw routine or ELF `.o` symbol |
 | `mukoz regressions list <suite.toml>` / `prune <suite.toml> --case <id>` | List, or explicitly remove, the stored regression cases |
 | `mukoz platform probe` / `show` / `qualify --isa <x86_64\|aarch64>` | Host probe, stored platform records, engine qualification |
 | `mukoz expr check <expression>` | Parse an expression and print its normalized form |
@@ -530,7 +534,7 @@ cargo build --release --features enterprise -p mukoz -p mukoz-emu-icicle
 cargo build --release -p mukoz-emu
 ```
 
-`--no-default-features` builds `mukoz` without Capstone. Only `show --disasm` changes.
+`--no-default-features` builds `mukoz` without Capstone. Only `show --disasm` and `inspect --disasm` change.
 
 Without an emulator program, emulated results are `HOLD`
 (`ENGINE_NOT_QUALIFIED: EMULATOR_UNAVAILABLE`). The native executors still work.
@@ -562,7 +566,7 @@ with `MUKOZ_REQUIRE_SOLVER=1`.
 
 | Path | Contents |
 |---|---|
-| `src/` | The `mukoz` library and CLI: `lib.rs` (crate root), `main.rs` (calls `cli::main`), `cli` (commands and the JSON envelope), `api` (the narrow public API), `spec` (file formats), `expr` (expressions), `plan` (case generation), `bitblast` / `consistency` (`consistency`: claims to CNF, solver and proof-checker calls), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `show`, `store`, `image` (loaders), `patch` (per-case instruction-field patching), `sfi` (AArch64 instruction-subset policy), `optimize` (deletion-only search), `silicon_probe` (`probe-silicon`) |
+| `src/` | The `mukoz` library and CLI: `lib.rs` (crate root), `main.rs` (calls `cli::main`), `cli` (commands and the JSON envelope), `api` (the narrow public API), `spec` (file formats), `expr` (expressions), `plan` (case generation), `bitblast` / `consistency` (`consistency`: claims to CNF, solver and proof-checker calls), `emu` (emulated executor and effect model), `native` / `nproc` (native executors), `host` (probe and isolation), `policy`, `qualify` (engine qualification), `judge` (claims and admission), `run` (`check`, `replay`), `compare` (`mukoz compare`), `show`, `store`, `image` (loaders), `patch` (per-case instruction-field patching), `sfi` (AArch64 instruction-subset policy), `optimize` (deletion-only search), `silicon_probe` (`probe-silicon`) |
 | `emu-icicle/` | `mukoz-emu-icicle`, the default emulator program, with the Ghidra processor specifications it embeds (`sleigh/`) |
 | `emu/` | `mukoz-emu`, the optional Unicorn emulator program, and the protocol specification (`PROTOCOL.md`) |
 | `examples/` | Contracts, bindings and suites |

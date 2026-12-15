@@ -1,0 +1,26 @@
+schema = "mukoz.binding/1"
+id = "fsl.lsp.utf16_line_col@x86_64-raw"
+contract = "fsl.lsp.utf16_line_col"
+target = "x86_64/raw/sysv-x86_64/none"
+
+[entry]
+kind = "raw_offset"
+offset = 0
+
+[regions.src]
+size = "len(input.src)"
+init = "input.src"
+access = "r"
+
+[arguments]
+rdi = "addr(src)"
+rsi = "len(input.src)"
+
+[results]
+pos = "rax"
+
+[stack]
+bytes = 16384
+
+[completion]
+kind = "return_to_sentinel"
