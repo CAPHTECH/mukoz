@@ -47,6 +47,59 @@ pub fn check_with_options(
     Ok(crate::run::check(&o)?.0)
 }
 
+/// Options for [`compare_with_options`], matching the CLI `compare` flags.
+#[derive(Clone, Debug, Default)]
+pub struct CompareOptions<'a> {
+    /// Override the reference suite's `[artifact] path` (`--ref-artifact`).
+    pub ref_artifact: Option<&'a Path>,
+    /// Override the candidate suite's `[artifact] path` (`--artifact`).
+    pub artifact: Option<&'a Path>,
+    /// Gate candidate dynamic instructions against `cand_total / ref_total <= limit` (`--max-insn-ratio`).
+    pub max_insn_ratio: Option<f64>,
+    /// Override the trial-zone policy path (`--policy`).
+    pub policy: Option<&'a Path>,
+    /// Stop at the first counterexample (`--fail-fast`).
+    pub fail_fast: bool,
+}
+
+/// `mukoz compare <ref_suite> <cand_suite> [--ref-artifact <file>] [--artifact <file>] --store <store>`:
+/// cross-artifact contract-level output equivalence and quantitative compiler-feedback comparison.
+pub fn compare(
+    ref_suite: &Path,
+    cand_suite: &Path,
+    ref_artifact: Option<&Path>,
+    artifact: Option<&Path>,
+    store: &Path,
+) -> anyhow::Result<serde_json::Value> {
+    compare_with_options(
+        ref_suite,
+        cand_suite,
+        store,
+        &CompareOptions { ref_artifact, artifact, ..Default::default() },
+    )
+}
+
+/// `mukoz compare <ref_suite> <cand_suite> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--policy <policy>] [--fail-fast] --store <store>`.
+pub fn compare_with_options(
+    ref_suite: &Path,
+    cand_suite: &Path,
+    store: &Path,
+    options: &CompareOptions<'_>,
+) -> anyhow::Result<serde_json::Value> {
+    let st = crate::store::Store::open(store)?;
+    let o = crate::compare::CompareOpts {
+        policy: options.policy,
+        ref_suite,
+        cand_suite,
+        ref_artifact: options.ref_artifact,
+        cand_artifact: options.artifact,
+        max_insn_ratio: options.max_insn_ratio,
+        fail_fast: options.fail_fast,
+        store: &st,
+    };
+    Ok(crate::compare::compare(&o)?.0)
+}
+
 /// `mukoz consistency <suite> [--store <store>]`: whether the contract's claims contradict each other
 /// at a planned case (`data.verdict`: `CONTRADICTION`, certified; `NO_CONTRADICTION_FOUND`; `UNDECIDED`).
 /// Runs nothing; without `store` nothing is written. The SAT solver and proof checker are found
@@ -81,6 +134,23 @@ pub fn replay(counterexample_id: &str, artifact: Option<&Path>, store: &Path) ->
 pub fn inspect(path: &Path) -> anyhow::Result<serde_json::Value> {
     let bytes = std::fs::read(path)?;
     Ok(crate::cli::inspect(path, &bytes))
+}
+
+/// Options for [`inspect_with_options`], matching the CLI `inspect` flags.
+#[derive(Clone, Debug, Default)]
+pub struct InspectOptions<'a> {
+    /// Function symbol to inspect in an ELF64 relocatable object (`--symbol`).
+    pub symbol: Option<&'a str>,
+    /// Target ISA (`"x86_64"` or `"aarch64"`) for raw disassembly or ELF validation (`--isa`).
+    pub isa: Option<&'a str>,
+    /// Include sequential diagnostic disassembly (`--disasm`).
+    pub disasm: bool,
+}
+
+/// `mukoz inspect <file> [--symbol <fn>] [--isa <x86_64|aarch64>] [--disasm]`.
+pub fn inspect_with_options(path: &Path, options: &InspectOptions<'_>) -> anyhow::Result<serde_json::Value> {
+    let bytes = std::fs::read(path)?;
+    crate::cli::inspect_with(path, &bytes, options.symbol, options.isa, options.disasm)
 }
 
 /// `mukoz regressions list <suite> --store <store>`: list stored regression cases for the suite's contract

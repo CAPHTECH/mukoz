@@ -8,6 +8,7 @@ mod enterprise;
 pub mod api;
 mod bitblast;
 pub mod cli;
+mod compare;
 mod consistency;
 mod emu;
 mod expr;

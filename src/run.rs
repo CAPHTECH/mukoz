@@ -13,8 +13,30 @@ use std::path::{Path, PathBuf};
 
 pub const EVALUATOR_VERSION: &str = concat!("mukoz ", env!("CARGO_PKG_VERSION"));
 const MAX_ARTIFACT: u64 = 64 << 20;
-const CX_PER_PROPERTY: usize = 3;
-const NATIVE_TIMEOUT_LIMIT: usize = 3;
+pub(crate) const CX_PER_PROPERTY: usize = 3;
+pub(crate) const NATIVE_TIMEOUT_LIMIT: usize = 3;
+
+pub(crate) struct InsnStats {
+    pub cases: usize,
+    pub min: u64,
+    pub median: u64,
+    pub max: u64,
+    pub total: u64,
+}
+
+pub(crate) fn insn_stats(counts: &[u64]) -> Option<InsnStats> {
+    if counts.is_empty() {
+        return None;
+    }
+    let mut sorted = counts.to_vec();
+    sorted.sort_unstable();
+    let n = sorted.len();
+    let lo = sorted[(n - 1) / 2];
+    let hi = sorted[n / 2];
+    let median = lo + (hi - lo) / 2;
+    let total = sorted.iter().fold(0u64, |acc, &x| acc.saturating_add(x));
+    Some(InsnStats { cases: n, min: sorted[0], median, max: sorted[n - 1], total })
+}
 
 pub struct Loaded {
     pub suite: Suite,
@@ -149,11 +171,11 @@ fn subject_context(l: &Loaded) -> String {
     sha256_hex(s.as_bytes())
 }
 
-fn values_json(case: &Case) -> serde_json::Value {
+pub(crate) fn values_json(case: &Case) -> serde_json::Value {
     serde_json::Value::Object(case.values.iter().map(|(k, v)| (k.clone(), v.to_json())).collect())
 }
 
-fn observed_json(l: &Loaded, case: &Case, obs: &Observation) -> serde_json::Value {
+pub(crate) fn observed_json(l: &Loaded, case: &Case, obs: &Observation) -> serde_json::Value {
     let mut m = serde_json::Map::new();
     if let Some(p) = &obs.process {
         let show = |b: &[u8]| json!({ "text": String::from_utf8_lossy(b), "hex": expr::hex(b), "len": b.len() });
@@ -199,10 +221,10 @@ pub struct Platform {
 }
 
 impl Platform {
-    fn native_ok(&self) -> bool {
+    pub(crate) fn native_ok(&self) -> bool {
         matches!(self.native_state, Some(Ok(_)))
     }
-    fn json(&self) -> serde_json::Value {
+    pub(crate) fn json(&self) -> serde_json::Value {
         let mut v = json!({
             "executors": self.executors,
             "host": format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
@@ -233,7 +255,7 @@ fn executed_files(l: &Loaded) -> Vec<PathBuf> {
     if l.modules.is_empty() { vec![l.artifact_path.clone()] } else { l.modules.iter().map(|(_, p)| p.clone()).collect() }
 }
 
-fn platform_for(l: &Loaded, store: &Store, policy_path: Option<&Path>) -> Result<Platform> {
+pub(crate) fn platform_for(l: &Loaded, store: &Store, policy_path: Option<&Path>) -> Result<Platform> {
     let executors = l.suite.executors.clone();
     let native = executors.iter().find(|e| e.starts_with("native-")).cloned();
     let mut p = Platform { executors, native: native.clone(), native_state: None, applied_isolation: Vec::new(), probe_host: None, policy: None };
@@ -258,7 +280,7 @@ fn platform_for(l: &Loaded, store: &Store, policy_path: Option<&Path>) -> Result
 
 /// `independent` unless the suite says the subject is Mukoz itself; then `previous_version` when
 /// the running executable is listed as the previous version in the checkers file, else `self`.
-fn independence_of(suite: &Suite) -> Result<serde_json::Value> {
+pub(crate) fn independence_of(suite: &Suite) -> Result<serde_json::Value> {
     let Some(path) = &suite.checkers_path else {
         return Ok(json!({ "value": "independent", "basis": "the subject is not Mukoz (no [selfcheck] in the suite)" }));
     };
@@ -280,14 +302,14 @@ fn independence_of(suite: &Suite) -> Result<serde_json::Value> {
     })
 }
 
-fn reason_code(e: &str) -> String {
+pub(crate) fn reason_code(e: &str) -> String {
     e.split(':').next().unwrap_or(e).to_string()
 }
 
 /// Claims from a native-routine observation: page-granular memory protection cannot establish
 /// the byte-granular memory claim (docs/02 2.3), so a completed run leaves it NOT_EVALUATED; nor
 /// can it see x18 (macOS does not preserve it), so the reserved-register claim stays NOT_EVALUATED.
-fn native_routine_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<CaseClaim> {
+pub(crate) fn native_routine_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<CaseClaim> {
     let mut v = judge::judge_case(&l.contract, &l.binding, case, obs);
     for c in v.iter_mut() {
         let why = match c.property.as_str() {
@@ -307,7 +329,7 @@ fn native_routine_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<Case
 /// Claims from a native-process observation: registers, memory accesses and system calls are
 /// not observed, so the memory and effect claims stay NOT_EVALUATED unless the process crashed
 /// (a crash is a violation; a clean exit is no guarantee). docs/09 9.8 item 6.
-fn native_process_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<CaseClaim> {
+pub(crate) fn native_process_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<CaseClaim> {
     let mut v = judge::judge_case(&l.contract, &l.binding, case, obs);
     for c in v.iter_mut() {
         if (c.property == "machine.memory.access" || c.property == "effects.no_forbidden") && c.eval == Eval::SatisfiedInScope {
@@ -319,7 +341,7 @@ fn native_process_claims(l: &Loaded, case: &Case, obs: &Observation) -> Vec<Case
     v
 }
 
-fn stop_class(s: &emu::Stop) -> &'static str {
+pub(crate) fn stop_class(s: &emu::Stop) -> &'static str {
     use emu::Stop::*;
     match s {
         Returned => "returned",
@@ -344,7 +366,7 @@ pub fn differential_property(native: &str) -> String {
 /// Compare one case across executors (docs/06 6.8). A difference whose cause is unknown is
 /// INCONCLUSIVE with BACKEND_DIVERGENCE (it is not blamed on the subject); a difference that only
 /// reflects what the native executor cannot observe is NOT_EVALUATED for that case.
-fn compare(l: &Loaded, native: &str, e: &Observation, n: &Observation) -> CaseClaim {
+pub(crate) fn compare(l: &Loaded, native: &str, e: &Observation, n: &Observation) -> CaseClaim {
     let prop = differential_property(native);
     let mk = |eval: Eval, reason: Option<&str>, detail: Option<serde_json::Value>| CaseClaim { property: prop.clone(), eval, reason: reason.map(str::to_string), detail };
     let (ce, cn) = (stop_class(&e.stop), stop_class(&n.stop));
@@ -749,7 +771,16 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
     };
     #[cfg(not(feature = "enterprise"))]
     let (coverage, warnings) = (json!(null), Vec::<String>::new());
-    let data = json!({
+    let emu_insns: Vec<u64> = if emulated {
+        observations
+            .iter()
+            .filter(|o| !matches!(o.stop, emu::Stop::SetupError { .. } | emu::Stop::EngineError { .. }))
+            .map(|o| o.instructions)
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut data = json!({
         "run_id": run_id,
         "execution": "completed",
         "assessment": {
@@ -795,6 +826,15 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
         "claims": summaries,
         "findings": findings,
     });
+    if let Some(st) = insn_stats(&emu_insns) {
+        data["instruction_stats"] = json!({
+            "cases": st.cases,
+            "min": st.min,
+            "median": st.median,
+            "max": st.max,
+            "total": st.total,
+        });
+    }
     o.store.put_item(&run_id, &json!({ "kind": "run", "data": data }))?;
     Ok((data, admission))
 }
@@ -802,7 +842,7 @@ pub fn check(o: &CheckOpts) -> Result<(serde_json::Value, Admission)> {
 /// One line per instruction the executor could not run (docs/11): where, its word, how many cases
 /// stopped there, the first of them and the input ranges of those cases, so the cause is named
 /// without bisecting the artifact with further checks. Most cases first.
-fn unsupported_sites(cases: &[Case], observations: &[Observation]) -> Vec<String> {
+pub(crate) fn unsupported_sites(cases: &[Case], observations: &[Observation]) -> Vec<String> {
     let mut sites: Vec<((&str, Option<&str>), Vec<usize>)> = Vec::new();
     for (i, o) in observations.iter().enumerate() {
         if let emu::Stop::InvalidInstruction { pc_offset, word } = &o.stop {
@@ -920,15 +960,43 @@ pub fn shrink(store: &Store, cx_id: &str, budget: usize) -> Result<serde_json::V
         bail!("`{cx_id}` is not a counterexample");
     }
     let l = load_for_item(&item)?;
+    let ref_l = if item["property"] == "equivalence.outputs" && item.get("reference").is_some() {
+        Some(crate::compare::load_reference_from_item(&item["reference"])?)
+    } else {
+        None
+    };
     let property = item["property"].as_str().unwrap_or_default().to_string();
+    let lookup_prop = property
+        .strip_prefix("candidate/")
+        .or_else(|| property.strip_prefix("reference/"))
+        .unwrap_or(&property)
+        .to_string();
     let reason = item["failure_predicate"].clone();
     let exec = Executor { image: &l.image, contract: &l.contract, binding: &l.binding, insn_limit: l.suite.limits.instructions_per_case, timeout_ms: l.suite.limits.wall_ms_per_case, vary_placement: l.suite.vary_placement };
     let mut case = case_from_item(&l, &item)?;
     let mut executions = 0usize;
+    let eval_case_claims = |c: &Case, obs: &Observation| -> Vec<CaseClaim> {
+        let mut claims = judge::judge_case(&l.contract, &l.binding, c, obs);
+        if let Some(rl) = &ref_l {
+            let ref_exec = Executor {
+                image: &rl.image,
+                contract: &rl.contract,
+                binding: &rl.binding,
+                insn_limit: rl.suite.limits.instructions_per_case,
+                timeout_ms: rl.suite.limits.wall_ms_per_case,
+                vary_placement: rl.suite.vary_placement,
+            };
+            let ref_obs = ref_exec.run(c);
+            claims.push(crate::compare::eval_equivalence(rl, &l, c, &ref_obs, obs));
+        }
+        claims
+    };
     let fails = |c: &Case, executions: &mut usize| -> bool {
         *executions += 1;
         let obs = exec.run(c);
-        judge::judge_case(&l.contract, &l.binding, c, &obs).iter().any(|x| x.property == property && x.eval == Eval::Violated && json!(x.reason) == reason)
+        eval_case_claims(c, &obs)
+            .iter()
+            .any(|x| (x.property == property || x.property == lookup_prop) && x.eval == Eval::Violated && json!(x.reason) == reason)
     };
     if !fails(&case, &mut executions) {
         bail!("REPLAY_MISMATCH: `{cx_id}` does not reproduce on the recorded subject; nothing to shrink");
@@ -964,8 +1032,8 @@ pub fn shrink(store: &Store, cx_id: &str, budget: usize) -> Result<serde_json::V
     }
     // Store the shrunk case as a counterexample of its own (and as a regression case).
     let obs = exec.run(&case);
-    let claims = judge::judge_case(&l.contract, &l.binding, &case, &obs);
-    let c = claims.iter().find(|x| x.property == property).cloned();
+    let claims = eval_case_claims(&case, &obs);
+    let c = claims.iter().find(|x| x.property == property || x.property == lookup_prop).cloned();
     let new_id = format!("cx-{}", &sha256_hex(format!("{cx_id}shrunk{}", values_json(&case)).as_bytes())[..12]);
     let mut new_item = item.clone();
     new_item["id"] = json!(new_id);
@@ -1013,9 +1081,26 @@ pub fn replay(store: &Store, cx_id: &str, artifact: Option<&Path>) -> Result<ser
     let case = case_from_item(&l, &item)?;
     let exec = Executor { image: &l.image, contract: &l.contract, binding: &l.binding, insn_limit: l.suite.limits.instructions_per_case, timeout_ms: l.suite.limits.wall_ms_per_case, vary_placement: l.suite.vary_placement };
     let obs = exec.run(&case);
-    let claims = judge::judge_case(&l.contract, &l.binding, &case, &obs);
+    let mut claims = judge::judge_case(&l.contract, &l.binding, &case, &obs);
     let property = item["property"].as_str().unwrap_or_default();
-    let target_claim = claims.iter().find(|c| c.property == property);
+    if property == "equivalence.outputs" && item.get("reference").is_some() {
+        let rl = crate::compare::load_reference_from_item(&item["reference"])?;
+        let ref_exec = Executor {
+            image: &rl.image,
+            contract: &rl.contract,
+            binding: &rl.binding,
+            insn_limit: rl.suite.limits.instructions_per_case,
+            timeout_ms: rl.suite.limits.wall_ms_per_case,
+            vary_placement: rl.suite.vary_placement,
+        };
+        let ref_obs = ref_exec.run(&case);
+        claims.push(crate::compare::eval_equivalence(&rl, &l, &case, &ref_obs, &obs));
+    }
+    let lookup_prop = property
+        .strip_prefix("candidate/")
+        .or_else(|| property.strip_prefix("reference/"))
+        .unwrap_or(property);
+    let target_claim = claims.iter().find(|c| c.property == property || c.property == lookup_prop);
     let same_subject = item["artifact"]["digest"] == json!(l.artifact_digest) && item["contract"]["digest"] == json!(l.contract.digest) && item["binding"]["digest"] == json!(l.binding.digest);
     Ok(json!({
         "counterexample_id": cx_id,

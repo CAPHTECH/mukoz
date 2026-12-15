@@ -53,6 +53,77 @@ fn disasm_one(_: &str, _: &[u8], _: u64) -> String {
     "(built without the disasm feature)".into()
 }
 
+/// Sequential diagnostic disassembly of an entire code byte slice (`mukoz inspect --disasm`).
+#[cfg(feature = "disasm")]
+pub fn disasm_bytes(isa: crate::spec::Isa, code: &[u8]) -> Value {
+    use capstone::prelude::*;
+    let cs = match isa {
+        crate::spec::Isa::Aarch64 => Capstone::new().arm64().mode(arch::arm64::ArchMode::Arm).build(),
+        crate::spec::Isa::X86_64 => Capstone::new().x86().mode(arch::x86::ArchMode::Mode64).syntax(arch::x86::ArchSyntax::Intel).build(),
+    };
+    let Ok(cs) = cs else {
+        return json!({
+            "available": false,
+            "engine": "capstone 0.14",
+            "note": "diagnostic only; verdicts never depend on it",
+            "error": "capstone initialization failed",
+            "instruction_count": null,
+            "instructions": [],
+        });
+    };
+    let mut instructions = Vec::new();
+    let mut pos = 0usize;
+    while pos < code.len() {
+        let addr = pos as u64;
+        match cs.disasm_count(&code[pos..], addr, 1) {
+            Ok(insns) if !insns.is_empty() => {
+                let i = insns.iter().next().unwrap();
+                let step = i.bytes().len().max(1).min(code.len() - pos);
+                let mnem = i.mnemonic().unwrap_or("?");
+                let op = i.op_str().unwrap_or("");
+                let asm = if op.is_empty() { mnem.to_string() } else { format!("{mnem} {op}") };
+                instructions.push(json!({
+                    "offset": format!("0x{pos:x}"),
+                    "bytes": crate::expr::hex(&code[pos..pos + step]),
+                    "asm": asm,
+                }));
+                pos += step;
+            }
+            _ => {
+                let step = match isa {
+                    crate::spec::Isa::Aarch64 => 4.min(code.len() - pos),
+                    crate::spec::Isa::X86_64 => 1,
+                };
+                instructions.push(json!({
+                    "offset": format!("0x{pos:x}"),
+                    "bytes": crate::expr::hex(&code[pos..pos + step]),
+                    "asm": "(undecodable)",
+                }));
+                pos += step;
+            }
+        }
+    }
+    json!({
+        "available": true,
+        "engine": "capstone 0.14",
+        "note": "diagnostic only; verdicts never depend on it",
+        "instruction_count": instructions.len(),
+        "instructions": instructions,
+    })
+}
+
+#[cfg(not(feature = "disasm"))]
+pub fn disasm_bytes(_isa: crate::spec::Isa, _code: &[u8]) -> Value {
+    json!({
+        "available": false,
+        "engine": "none",
+        "note": "diagnostic only; verdicts never depend on it",
+        "reason": "built without the disasm feature",
+        "instruction_count": null,
+        "instructions": [],
+    })
+}
+
 fn unhex(s: &str) -> Vec<u8> {
     (0..s.len() / 2).filter_map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).ok()).collect()
 }
