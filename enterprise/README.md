@@ -11,10 +11,12 @@ is enabled on the `mukoz` crate:
   (`UNEXERCISED_CODE_PATH`, `REFERENCE_UNEXERCISED_CODE_PATH`, `CANDIDATE_UNEXERCISED_CODE_PATH`),
   and `mukoz compare --min-cand-coverage <pct>` CI gating (`audit.candidate_coverage`).
 
-*(Companion SLEIGH processor extensions for AArch64 SIMD/DotProd/Crypto/FP and x86-64 Advanced
-Server SIMD — `PSHUFB`, `PSADBW`, saturating arithmetic `PADDUSB`/`PSUBUSB`/`PADDSB`/`PSUBSB`,
-`PABSB`, `PTEST`, etc. — live under `../emu-icicle/enterprise/` and are enabled when
-`mukoz-emu-icicle` is built with `--features enterprise`.)*
+*(Companion SLEIGH processor extensions for AArch64 SIMD/DotProd/Crypto/FP and x86-64 128-bit XMM /
+64-bit MMX SIMD & scalar CRC-32C — newly enabling `PSHUFB`, `PSADBW`, saturating arithmetic
+`PADDUSB`/`PSUBUSB`/`PADDSB`/`PSUBSB`, `PABSB`, `PBLENDVB`, and `CRC32`, plus 64-bit p-code
+lowerings of existing upstream `PALIGNR`/`PSRLDQ`/`PTEST` definitions; no 256-bit AVX/YMM — live
+under `../emu-icicle/enterprise/` and are enabled when `mukoz-emu-icicle` is built with
+`--features enterprise`.)*
 
 ## Licensing
 

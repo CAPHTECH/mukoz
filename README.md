@@ -527,7 +527,7 @@ Requirements:
 # Community Core (no Enterprise or GPL code; see the License section):
 cargo build --release
 
-# Mukoz Enterprise (adds AArch64 & x86-64 SIMD/Crypto/FP SLEIGH packs, `fold` & IEEE-754 builtins, and check/compare code-coverage & fallback-path audit (`--min-cand-coverage`); see LICENSE-ENTERPRISE.md):
+# Mukoz Enterprise (adds AArch64 SIMD/Crypto/FP and x86-64 128-bit SIMD/CRC32 SLEIGH packs, `fold` & IEEE-754 builtins, and check/compare code-coverage & fallback-path audit (`--min-cand-coverage`); see LICENSE-ENTERPRISE.md):
 cargo build --release --features enterprise -p mukoz -p mukoz-emu-icicle
 
 # Optional Unicorn emulator (GPL-2.0-or-later, separate process):
