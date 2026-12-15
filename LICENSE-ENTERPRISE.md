@@ -19,9 +19,9 @@ remain Open Source Software under **`MIT OR Apache-2.0`** ([LICENSE-MIT](LICENSE
 licensed separately under **`GPL-2.0-or-later`** ([emu/LICENSE](emu/LICENSE)) and is never linked
 into `mukoz` or `mukoz-emu-icicle`.
 
-The files under `emu-icicle/enterprise/sleigh/` are modified derivative works of the Ghidra AArch64
-processor specifications originally licensed under the **Apache License, Version 2.0**
-([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
+The files under `emu-icicle/enterprise/sleigh/` are modified derivative works of the
+Ghidra AArch64 and x86 processor specifications originally licensed under the **Apache License,
+Version 2.0** ([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
 [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE)), distributed with modifications by
 CAPH TECH Inc. pursuant to Section 4 of the Apache License 2.0. This license covers only the
 modifications made by CAPH TECH Inc.; the unmodified upstream portions of those files remain under
