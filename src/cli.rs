@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 const USAGE: &str = "usage:
   mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]... [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
-  mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
+  mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--min-cand-coverage <pct>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
   mukoz consistency <suite.toml> [--gate] [--store <dir>]   (certified contradictions between contract claims)
   mukoz show <id> [--page <n>] [--disasm] [--store <dir>]
   mukoz shrink <counterexample-id> [--budget <executions>] [--store <dir>]
@@ -35,7 +35,7 @@ fn parse_args() -> Result<Args, String> {
     while let Some(x) = it.next() {
         match x.as_str() {
             "--fail-fast" | "--gate" | "--help" | "-h" | "--disasm" => a.flags.push(x),
-            "--artifact" | "--ref-artifact" | "--store" | "--case" | "--module" | "--policy" | "--isa" | "--symbol" | "--max-insn-ratio" | "--page" | "--budget" | "--profile" | "--out" | "--spec" => {
+            "--artifact" | "--ref-artifact" | "--store" | "--case" | "--module" | "--policy" | "--isa" | "--symbol" | "--max-insn-ratio" | "--min-cand-coverage" | "--page" | "--budget" | "--profile" | "--out" | "--spec" => {
                 let v = it.next().ok_or(format!("{x} needs a value"))?;
                 a.opts.push((x, v));
             }
@@ -148,6 +148,13 @@ pub fn main() -> i32 {
                     _ => return fail("compare", anyhow::anyhow!("USAGE: --max-insn-ratio needs a finite number > 0.0, got `{s}`"), 2),
                 },
             };
+            let min_cand_coverage = match a.opt("--min-cand-coverage") {
+                None => None,
+                Some(s) => match s.parse::<f64>() {
+                    Ok(v) if v.is_finite() && v > 0.0 && v <= 100.0 => Some(v),
+                    _ => return fail("compare", anyhow::anyhow!("USAGE: --min-cand-coverage needs a finite percentage in (0.0, 100.0], got `{s}`"), 2),
+                },
+            };
             let o = compare::CompareOpts {
                 policy: a.opt("--policy").map(Path::new),
                 ref_suite: Path::new(&a.pos[1]),
@@ -155,6 +162,7 @@ pub fn main() -> i32 {
                 ref_artifact: a.opt("--ref-artifact").map(Path::new),
                 cand_artifact: a.opt("--artifact").map(Path::new),
                 max_insn_ratio,
+                min_cand_coverage,
                 fail_fast: a.flag("--fail-fast"),
                 store: &st,
             };

@@ -56,6 +56,9 @@ pub struct CompareOptions<'a> {
     pub artifact: Option<&'a Path>,
     /// Gate candidate dynamic instructions against `cand_total / ref_total <= limit` (`--max-insn-ratio`).
     pub max_insn_ratio: Option<f64>,
+    /// Gate candidate emulated code coverage against `coverage_pct >= pct` in `(0.0, 100.0]`
+    /// (`--min-cand-coverage`; requires Mukoz Enterprise).
+    pub min_cand_coverage: Option<f64>,
     /// Override the trial-zone policy path (`--policy`).
     pub policy: Option<&'a Path>,
     /// Stop at the first counterexample (`--fail-fast`).
@@ -79,7 +82,7 @@ pub fn compare(
     )
 }
 
-/// `mukoz compare <ref_suite> <cand_suite> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--policy <policy>] [--fail-fast] --store <store>`.
+/// `mukoz compare <ref_suite> <cand_suite> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--min-cand-coverage <pct>] [--policy <policy>] [--fail-fast] --store <store>`.
 pub fn compare_with_options(
     ref_suite: &Path,
     cand_suite: &Path,
@@ -94,6 +97,7 @@ pub fn compare_with_options(
         ref_artifact: options.ref_artifact,
         cand_artifact: options.artifact,
         max_insn_ratio: options.max_insn_ratio,
+        min_cand_coverage: options.min_cand_coverage,
         fail_fast: options.fail_fast,
         store: &st,
     };
