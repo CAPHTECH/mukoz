@@ -616,7 +616,7 @@ Each chapter says what is implemented and what is design only.
     government institutions of any size (`PolyForm-Noncommercial-1.0.0`), 32-day enterprise PoC
     trials (`LicenseRef-PolyForm-Free-Trial-1.0.0`), and small businesses (< 50 workers and < ¥500M JPY /
     $5M USD annual revenue); paid commercial subscription required for mid/large enterprise
-    production use. See [MONETIZATION.md](MONETIZATION.md) for architecture and tier details.
+    production use.
   - `mukoz-emu-icicle` embeds Ghidra processor specifications under the Apache License 2.0
     ([emu-icicle/sleigh/LICENSE](emu-icicle/sleigh/LICENSE),
     [emu-icicle/sleigh/NOTICE](emu-icicle/sleigh/NOTICE), and
