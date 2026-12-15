@@ -22,6 +22,7 @@ pub struct CompareOpts<'a> {
     pub ref_artifact: Option<&'a Path>,
     pub cand_artifact: Option<&'a Path>,
     pub max_insn_ratio: Option<f64>,
+    pub min_cand_coverage: Option<f64>,
     pub fail_fast: bool,
     pub store: &'a Store,
 }
@@ -39,10 +40,18 @@ fn code_bytes_of(image: &Image) -> u64 {
     merged.into_iter().map(|(lo, hi)| hi - lo).sum()
 }
 
-fn compare_context(ref_l: &Loaded, cand_l: &Loaded, max_insn_ratio: Option<f64>) -> String {
+fn compare_context(
+    ref_l: &Loaded,
+    cand_l: &Loaded,
+    max_insn_ratio: Option<f64>,
+    min_cand_coverage: Option<f64>,
+) -> String {
     let ratio_str = max_insn_ratio.map_or_else(|| "none".to_string(), |r| format!("{r:.17e}"));
+    let cov_line = min_cand_coverage
+        .map(|c| format!("min_cand_coverage={c:.17e}\n"))
+        .unwrap_or_default();
     let s = format!(
-        "contract={}\nref_artifact={}\nref_binding={}\nref_suite={}\ncand_artifact={}\ncand_binding={}\ncand_suite={}\nmax_insn_ratio={}\ngenerator={}\nengine={}\nevaluator={}\n",
+        "contract={}\nref_artifact={}\nref_binding={}\nref_suite={}\ncand_artifact={}\ncand_binding={}\ncand_suite={}\nmax_insn_ratio={}\n{cov_line}generator={}\nengine={}\nevaluator={}\n",
         ref_l.contract.digest,
         ref_l.artifact_digest,
         ref_l.binding.digest,
@@ -366,6 +375,15 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
             bail!("USAGE: --max-insn-ratio needs a finite number > 0.0, got {limit}");
         }
     }
+    if let Some(pct) = o.min_cand_coverage {
+        if !pct.is_finite() || pct <= 0.0 || pct > 100.0 {
+            bail!("USAGE: --min-cand-coverage needs a finite percentage in (0.0, 100.0], got {pct}");
+        }
+        #[cfg(not(feature = "enterprise"))]
+        bail!(
+            "ENTERPRISE_FEATURE_REQUIRED: candidate code-coverage gating (`--min-cand-coverage`) requires Mukoz Enterprise (rebuild with `--features enterprise`; see LICENSE-ENTERPRISE.md)"
+        );
+    }
 
     let ref_l = run::load(o.ref_suite, o.ref_artifact, &[])?;
     let cand_l = run::load(o.cand_suite, o.cand_artifact, &[])?;
@@ -417,7 +435,7 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
 
     o.store.put_object(&ref_l.artifact)?;
     o.store.put_object(&cand_l.artifact)?;
-    let context = compare_context(&ref_l, &cand_l, o.max_insn_ratio);
+    let context = compare_context(&ref_l, &cand_l, o.max_insn_ratio, o.min_cand_coverage);
     let started = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos();
     let run_id = format!("run-{}", &sha256_hex(format!("{context}{started}").as_bytes())[..12]);
 
@@ -617,6 +635,45 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
         summaries.push(s);
     }
 
+    // Comparative code coverage & unexercised fallback-path audit (Mukoz Enterprise).
+    #[cfg(feature = "enterprise")]
+    let (coverage, warnings, mut cov_finding) = {
+        let (cov, warns, cand_cov_opt) = crate::enterprise::coverage::compute_comparative_coverage(
+            &ref_l,
+            ref_side.emulated,
+            &ref_observations,
+            &cand_l,
+            cand_side.emulated,
+            &cand_observations,
+        );
+        let mut finding_out = None;
+        if let Some(min_pct) = o.min_cand_coverage {
+            let outcome = crate::enterprise::coverage::eval_candidate_coverage_gate(
+                min_pct,
+                &run_id,
+                &context,
+                o.cand_suite,
+                &cand_l,
+                &cand_target,
+                cand_side.platform.json(),
+                cand_side.emulated,
+                cand_cov_opt.as_ref(),
+                &cand_observations,
+                cand_counts.len(),
+                completed,
+                skipped,
+            )?;
+            if let Some((fd_id, item)) = outcome.store_item {
+                o.store.put_item(&fd_id, &item)?;
+            }
+            finding_out = outcome.finding;
+            summaries.push(outcome.summary);
+        }
+        (cov, warns, finding_out)
+    };
+    #[cfg(not(feature = "enterprise"))]
+    let (coverage, warnings) = (json!(null), Vec::<String>::new());
+
     let generated_total = total + generated.stats.excluded_by_requires;
     let (mut admission, mut reasons) = judge::admit(&summaries, total, generated_total, ref_l.suite.limits.min_admitted_cases);
     for site in run::unsupported_sites(&generated.cases, &ref_observations) {
@@ -670,6 +727,13 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
     for s in summaries.iter_mut().filter(|s| s.evaluation == Eval::Violated) {
         if s.property == "performance.insn_ratio" {
             if let Some(f) = perf_finding.take() {
+                findings.push(f);
+            }
+            continue;
+        }
+        #[cfg(feature = "enterprise")]
+        if s.property == "audit.candidate_coverage" {
+            if let Some(f) = cov_finding.take() {
                 findings.push(f);
             }
             continue;
@@ -1003,6 +1067,7 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
                     "engine_qualification": cand_qual,
                 },
                 "max_insn_ratio": o.max_insn_ratio,
+                "min_cand_coverage": o.min_cand_coverage,
                 "quantification": "enumerated_cases_not_exhaustive",
                 "generator": plan::GENERATOR_VERSION,
                 "cases_planned": total,
@@ -1026,6 +1091,8 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
             "total_insn_ratio": total_insn_ratio,
             "max_case_insn_ratio": max_case_insn_ratio,
         },
+        "coverage": coverage,
+        "warnings": warnings,
         "claims": summaries,
         "findings": findings,
     });

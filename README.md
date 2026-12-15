@@ -455,7 +455,7 @@ completed, not that the subject passed.
 | Command | Purpose |
 |---|---|
 | `mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]… [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Load, plan, run, judge and assess, in one step (including dynamic `instruction_stats`) |
-| `mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Run reference and candidate on the shared planned scope, check bit-exact output and memory equivalence (`equivalence.outputs`), and compare code size and dynamic instructions |
+| `mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <f64>] [--min-cand-coverage <pct>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]` | Run reference and candidate on the shared planned scope, check bit-exact output and memory equivalence (`equivalence.outputs`), compare code size and dynamic instructions, and (with `--features enterprise`) audit comparative byte coverage, unexercised fallback paths, and `--min-cand-coverage` (`audit.candidate_coverage`) |
 | `mukoz consistency <suite.toml> [--gate] [--store <dir>]` | Whether the contract's claims contradict each other at a planned case; `CONTRADICTION` only with an UNSAT certificate checked by `xiryu-kernel` (needs `cadical` and `xiryu-kernel`; ADR-35) |
 | `mukoz show <id> [--page <n>] [--disasm]` | A run, finding or counterexample, down to its instruction trace, in pages |
 | `mukoz shrink <counterexample-id> [--budget <executions>]` | Shrink a counterexample while keeping the property, the reason and every `requires` |
@@ -527,7 +527,7 @@ Requirements:
 # Community Core (no Enterprise or GPL code; see the License section):
 cargo build --release
 
-# Mukoz Enterprise (adds AArch64 SIMD/Crypto/FP SLEIGH pack, `fold` & IEEE-754 builtins, and code-coverage audit; see LICENSE-ENTERPRISE.md):
+# Mukoz Enterprise (adds AArch64 & x86-64 SIMD/Crypto/FP SLEIGH packs, `fold` & IEEE-754 builtins, and check/compare code-coverage & fallback-path audit (`--min-cand-coverage`); see LICENSE-ENTERPRISE.md):
 cargo build --release --features enterprise -p mukoz -p mukoz-emu-icicle
 
 # Optional Unicorn emulator (GPL-2.0-or-later, separate process):

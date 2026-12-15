@@ -7,11 +7,14 @@ is enabled on the `mukoz` crate:
   builtins (`f16_to_f32`, `f32_to_f16`, `i32_to_f32`, `f32_add`, `f32_mul`, `f32_close`) with deterministic
   AArch64 `FPProcessNaNs` semantics.
 - `coverage.rs` — Instruction-exact `(address, size)` byte coverage aggregation, unexecuted byte
-  range localization, and `UNEXERCISED_CODE_PATH` security/dead-path audit warnings.
+  range localization, comparative reference/candidate fallback-path audit warnings
+  (`UNEXERCISED_CODE_PATH`, `REFERENCE_UNEXERCISED_CODE_PATH`, `CANDIDATE_UNEXERCISED_CODE_PATH`),
+  and `mukoz compare --min-cand-coverage <pct>` CI gating (`audit.candidate_coverage`).
 
-*(Companion SLEIGH processor extensions for AArch64 SIMD, DotProd, Crypto, and FP live under
-`../emu-icicle/enterprise/` and are enabled when `mukoz-emu-icicle` is built with
-`--features enterprise`.)*
+*(Companion SLEIGH processor extensions for AArch64 SIMD/DotProd/Crypto/FP and x86-64 Advanced
+Server SIMD — `PSHUFB`, `PSADBW`, saturating arithmetic `PADDUSB`/`PSUBUSB`/`PADDSB`/`PSUBSB`,
+`PABSB`, `PTEST`, etc. — live under `../emu-icicle/enterprise/` and are enabled when
+`mukoz-emu-icicle` is built with `--features enterprise`.)*
 
 ## Licensing
 

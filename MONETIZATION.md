@@ -1,6 +1,6 @@
 # Mukoz マネタイズ設計・ライセンス戦略書
 
-最終更新: 2026-11-29  
+最終更新: 2026-12-15  
 著作権者・提供元: **CAPH TECH Inc.**
 
 本書は、機械語バイナリ契約検証基盤 **Mukoz** の事業化（マネタイズ）モデル、PolyForm 系ライセンスを用いた法務設計、およびリポジトリ内の Open Core 物理分離アーキテクチャを定義する。
@@ -12,10 +12,10 @@
 Mukoz は **Open Core + PolyForm マルチライセンス方式** を採用する。
 
 1. **コア基盤（Mukoz Community）は `MIT OR Apache-2.0` を維持**:
-   - `mukoz` 基本 CLI、`mukoz.contract/1` 契約仕様、基本 x86-64 / AArch64 整数検証・ABI 検証・メモリ境界監視は完全な OSI オープンソースのまま公開する。
-   - これにより、大企業の現場エンジニアでも法務稟議ゼロで手元導入でき、`mukoz.contract/1` を「AI 生成バイナリ検証のデファクト規格」として普及させる。
-2. **高度検証・監査パック（Mukoz Enterprise: `--features enterprise`）を中・大企業向けに有償化**:
-   - 最新 SIMD/暗号/FP16 SLEIGH 命令拡張、バイト長厳密・命令レベル・コードカバレッジ＆未実行パス（デッドコード/バックドア候補）監査、`fold` 逐次契約・AArch64 NaN 規定準拠 IEEE-754 浮動小数点契約ビルトインを `enterprise/` および `emu-icicle/enterprise/` に物理分離する。
+   - `mukoz` 基本 CLI、`mukoz.contract/1` 契約仕様、基本 x86-64 / AArch64 整数検証・ABI 検証・メモリ境界監視に加え、ELF 再配置可能オブジェクト（`.o` の `object_symbol`＋`.rodata*` 再配置）検査および基本 `mukoz compare`（出力等価性 `equivalence.outputs`・動的命令数比 `--max-insn-ratio`）を完全な OSI オープンソースのまま公開する。
+   - これにより、大企業の現場エンジニアでも法務稟議ゼロで手元導入でき、機械語空間で超最適化したアルゴリズムを安全な高級言語ソース（`#![forbid(unsafe_code)]` Rust / C / C++）へ還元・等価検証する開発ループと `mukoz.contract/1` 規格をデファクトとして普及させる。
+2. **高度検証・コンパイラ還元 CI 監査パック（Mukoz Enterprise: `--features enterprise`）を中・大企業向けに有償化**:
+   - AArch64 および x86-64 サーバー向け高度 SIMD/暗号/FP16 SLEIGH 命令拡張（AArch64 `SDOT`/`CRC32`/`PMULL` 等、x86-64 `PSHUFB`/`PSADBW`/飽和演算 `PADDUSB`・`PSUBUSB`・`PADDSB`・`PSUBSB`/`PABSB`/`PTEST` 等）、バイト長厳密・比較コードカバレッジ＆コンパイラ生成フォールバック/未実行パス CI ゲート監査（`mukoz compare --min-cand-coverage` / `audit.candidate_coverage` / `CANDIDATE_UNEXERCISED_CODE_PATH`）、`fold` 逐次契約・AArch64 NaN 規定準拠 IEEE-754 浮動小数点契約ビルトインを `enterprise/` および `emu-icicle/enterprise/` に物理分離する。
 3. **PolyForm 系ライセンス＋小規模企業特則による明確な線引き**:
    - **個人・学術・非営利・教育機関・公的研究機関・政府機関**（規模・資金源を問わない）: `PolyForm-Noncommercial-1.0.0` で**無料**（PolyForm Noncommercial の「Noncommercial Organizations」条項による。意図した設計）
    - **中・大企業の PoC 評価（32 日未満）**: `LicenseRef-PolyForm-Free-Trial-1.0.0` で**契約不要・無料**
@@ -58,16 +58,16 @@ PolyForm 系ライセンスには実務上必ず押さえるべきルールが 3
 ```mermaid
 flowchart TB
     subgraph Core["Mukoz Community Core (MIT OR Apache-2.0)"]
-        CLI["mukoz CLI / JSON API (mukoz/1)"]
+        CLI["mukoz CLI / JSON API (mukoz/1)\n(check, inspect --disasm, compare --max-insn-ratio)"]
         Spec["mukoz.contract/1・binding/1・suite/1 基本仕様\n(bv8..64, bytes, forall, count, join, u16/32/64le)"]
-        BaseEmu["mukoz-emu-icicle 基本エンジン\n(x86-64 / AArch64 基本命令・LDRSB/LDRSH 修正・d8-d15 ABI 検査)"]
+        BaseEmu["mukoz-emu-icicle 基本エンジン & ELF .o 再配置ローダ\n(x86-64 / AArch64 基本命令・LDRSB/LDRSH 修正・d8-d15 ABI 検査)"]
         Host["Linux / macOS arm64 ホスト実行・隔離・Engine Qualification"]
     end
 
     subgraph Ent["Mukoz Enterprise (--features enterprise / LICENSE-ENTERPRISE.md)"]
-        Sleigh["高度 ISA / AI 推論・暗号 SLEIGH パック\n(SDOT, ベクトル SCVTF, CRC32, PMULL, NEON 還元/比較/置換)"]
+        Sleigh["高度 ISA / AI 推論・サーバー SIMD SLEIGH パック\n(AArch64: SDOT, ベクトル SCVTF, CRC32, PMULL, NEON 還元/比較/置換\nx86-64: PSHUFB, PSADBW, PADDUSB/PSUBUSB, PADDSB/PSUBSB, PABSB, PTEST 等)"]
         ExprExt["高度契約 DSL 拡張\n(逐次 fold 式・AArch64 NaN 準拠 IEEE-754 f16_to_f32 / f32_to_f16 / i32_to_f32 / f32_add / f32_mul / f32_close)"]
-        Audit["セキュリティ・カバレッジ監査\n(命令長厳密バイトカバレッジ計測・未実行範囲特定・UNEXERCISED_CODE_PATH 警告)"]
+        Audit["比較カバレッジ・未実行フォールバック CI 監査\n(check/compare 命令長厳密バイトカバレッジ・mukoz compare --min-cand-coverage\naudit.candidate_coverage ゲート・UNEXERCISED_CODE_PATH 警告)"]
     end
 
     subgraph OptionalGPL["別プロセス・オプション (GPL-2.0-or-later)"]
@@ -82,8 +82,9 @@ flowchart TB
 
 - **健全性（Soundness）に関わるバグ修正は Community Core に残す**:
   - 例: AArch64 `d8..d15` callee-saved レジスタ破壊検出、Ghidra 上流の `LDRSB`/`LDRSH` 32-bit 符号拡張バグ修正、上流で XOR ではなく OR を計算していた `EOR3` の修正、macOS `arm64` 対応は Community でも正しく動作させる（「無料版だと誤って `ACCEPT` してしまう」状態は絶対に作らず、信頼性を担保する）。
-- **「中・大企業の AI バイナリ本番採用・高速カーネル検証・監査」で必須になる機能を Enterprise に集約する**:
-  - 量子化 LLM カーネル（`SDOT` / `FP16`）・暗号/チェックサム（`CRC32` / `PMULL`）・未実行バックドア経路監査（`coverage` / `UNEXERCISED_CODE_PATH`）は Enterprise の目玉価値となる。
+- **開発者採用フックは Community に開放し、本番 CI 統制・高度 SIMD 監査を Enterprise に集約する**:
+  - 基本の `mukoz compare`（`.bin` と `.o` 間の出力等価性 `equivalence.outputs` および動的命令数比 `--max-insn-ratio`）は Community に残し、コンパイラ還元ワークフローを摩擦ゼロで普及させる。
+  - 一方、量子化 LLM・推論カーネル（AArch64 `SDOT` / `FP16`）・暗号/チェックサム（`CRC32` / `PMULL`）・**x86-64 高度サーバー SIMD パック**（`PSHUFB`, `PSADBW`, 飽和演算 `PADDUSB`/`PSUBUSB`/`PADDSB`/`PSUBSB`, `PABSB`, `PTEST` 等: `emu-icicle/enterprise/`）、およびコンパイラが `.o` に暗黙生成したスカラー・フォールバック分岐やデッドパス/バックドア候補を CI で検出・遮断する **比較カバレッジ監査（`mukoz compare --min-cand-coverage` / `CANDIDATE_UNEXERCISED_CODE_PATH`: `enterprise/coverage.rs`）** は Enterprise の中核価値とする。
 - **物理ディレクトリ分離（Clean-Room Open Core）**:
   - Enterprise コードは `enterprise/` と `emu-icicle/enterprise/` のみに配置。万一この 2 ディレクトリを削除しても、`cargo build --release`（デフォルト feature）は一切の修正なしで、Enterprise コードを含まない Community 版としてビルド・テスト通過する（Mukoz 自身のコードは `MIT OR Apache-2.0`。組込みの Ghidra SLEIGH 仕様は `Apache-2.0`、その他の第三者コンポーネントは各ライセンスのまま。[THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) 参照）。
 
@@ -103,9 +104,14 @@ flowchart TB
 
 ### 推奨 Go-To-Market（収益化ステップ）
 
-1. **Step 1（導入フック）**: OSS コア＋実証レポート（Clang `-O3` や手書き M4 カーネルを上回る AI 生成バイナリを誤判定 0% で保証）を公開し、企業の AI 基盤・組込み・セキュリティ部門に `LicenseRef-PolyForm-Free-Trial-1.0.0`（稟議不要 32 日評価）で試してもらう。
-2. **Step 2（初期キャッシュ化）**: 大企業向けに「自社バイナリ・推論カーネルの契約作成＋Mukoz Enterprise 導入 PoC パック（200〜500 万円）」を提供し、現場の CI パイプラインに `--gate` を組み込む。
-3. **Step 3（ARR 積み上げ）**: CI の `--gate` が本番リリース判定に入った段階（32 日評価完了時）で **Enterprise Standard / Scale 年間契約**へ転換する。
+1. **Step 1（導入フック — 「生バイナリ本番禁止 / `#![forbid(unsafe_code)]`」障壁の突破）**:
+   - 大企業の多くは「生バイナリや `unsafe` コードを本番リポジトリに投入できない」という品質・セキュリティ統制を持つ。これに対し Mukoz は、機械語空間で限界性能のアルゴリズムを超最適化したうえで **安全な Rust / C / C++ ソース（ELF `.o`）へ還元**し、生バイナリと `.o` のビット完全等価性を `mukoz compare` で証明するワークフローを提示する。
+   - 実証例として、`fsl-lsp` の UTF-8→UTF-16 行列変換ホットパスでは **`#![forbid(unsafe_code)]` を維持したまま safe Rust で 10.9 倍高速化**を達成し、さらに古典的 Mycroft SWAR ゼロバイト判定式に潜んでいた `0x0a`/`0x0b` 隣接時のバイト間桁借りバグを本番混入前に `REJECT`（反例自動生成）で捕捉した。この実証レポートと OSS コア＋`LicenseRef-PolyForm-Free-Trial-1.0.0`（稟議不要 32 日評価）で開発現場へ導入フックを作る。
+2. **Step 2（初期キャッシュ化 — クラウド/CPU コスト削減 ROI で売る PoC パック）**:
+   - 純粋なセキュリティ保険コスト（守り）だけでなく、**推論基盤・データ処理・開発基盤ホットパスの CPU 時間およびクラウド費用を直接削減する投資対効果（ROI）** を主訴求に据える。大企業向けに「ホットパス超最適化＆safe ソース還元＋契約作成＋Mukoz Enterprise 導入 PoC パック（200〜500 万円）」を提供して初期キャッシュを獲得し、現場 CI に `--gate` を組み込む。
+3. **Step 3（ARR 積み上げ — ゼロノイズ性能・カバレッジ CI 回帰ゲートと高度 SIMD パックの定着）**:
+   - 共有 CI ランナー上の実行時間ベンチマークはノイズが多くフレーキーになりやすい。対して `mukoz compare --max-insn-ratio ... --min-cand-coverage ... --gate` は、動的命令数比とバイトカバレッジ（コンパイラが暗黙生成した未実行フォールバック分岐やデッドパスの混入防止）をエミュレータ上で決定論的に同時判定するため、**ノイズゼロの性能・カバレッジ CI 回帰ゲート**として機能する。
+   - Enterprise の x86-64 / AArch64 高度 SIMD SLEIGH パックとあわせ、このゲートが本番リリース判定に定着した段階（32 日評価完了時）で **Enterprise Standard / Scale 年間契約**へ転換し、継続 ARR を積み上げる。
 
 ---
 
