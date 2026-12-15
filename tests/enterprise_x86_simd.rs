@@ -44,7 +44,11 @@ fn tempdir(tag: &str) -> PathBuf {
 }
 
 fn run_check(suite: &Path, store: &Path) -> Value {
+    // Pin the sibling `mukoz-emu-icicle` binary even if `MUKOZ_EMU` points to Unicorn in CI:
+    // this suite specifically verifies the icicle SLEIGH overlay (Community fail-closed vs
+    // Enterprise pure SLEIGH).
     let out = Command::new(env!("CARGO_BIN_EXE_mukoz"))
+        .env_remove("MUKOZ_EMU")
         .args([
             "check",
             suite.to_str().unwrap(),
