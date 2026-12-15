@@ -118,6 +118,15 @@ pub fn compute_comparative_coverage(
     (coverage, warnings, cand_cov_opt)
 }
 
+/// Whether `executed / total` is below `min_pct` percent, judged on the exact byte counts.
+///
+/// `coverage_pct` in the report is rounded to two decimals for display; gating on it would accept
+/// e.g. 19999 of 20000 bytes (99.995%, shown as `100.0`) under `--min-cand-coverage 100`.
+/// No code bytes at all is never enough coverage.
+fn coverage_below_minimum(executed: u64, total: u64, min_pct: f64) -> bool {
+    total == 0 || (executed as f64) * 100.0 < min_pct * (total as f64)
+}
+
 pub struct CoverageGateOutcome {
     pub summary: ClaimSummary,
     pub finding: Option<serde_json::Value>,
@@ -182,7 +191,9 @@ pub fn eval_candidate_coverage_gate(
         } else {
             let cand_cov = cand_cov_opt.expect("cand_cov_opt checked Some");
             let cov_pct = cand_cov["coverage_pct"].as_f64().unwrap_or(0.0);
-            if cov_pct < min_pct {
+            let executed = cand_cov["executed_bytes"].as_u64().unwrap_or(0);
+            let total = cand_cov["total_code_bytes"].as_u64().unwrap_or(0);
+            if coverage_below_minimum(executed, total, min_pct) {
                 s.evaluation = Eval::Violated;
                 s.cases_violated = completed;
                 let fd_id = format!(
@@ -235,4 +246,20 @@ pub fn eval_candidate_coverage_gate(
     }
 
     Ok(CoverageGateOutcome { summary: s, finding, store_item })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::coverage_below_minimum;
+
+    #[test]
+    fn gate_uses_exact_bytes_not_the_rounded_percentage() {
+        // 99.995% is displayed as 100.0 but is below a 100% minimum.
+        assert!(coverage_below_minimum(19_999, 20_000, 100.0));
+        assert!(!coverage_below_minimum(19_999, 20_000, 99.99));
+        assert!(!coverage_below_minimum(20_000, 20_000, 100.0));
+        assert!(!coverage_below_minimum(95, 100, 95.0));
+        assert!(coverage_below_minimum(94, 100, 95.0));
+        assert!(coverage_below_minimum(0, 0, 0.01));
+    }
 }

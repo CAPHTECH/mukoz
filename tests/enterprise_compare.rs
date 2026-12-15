@@ -673,3 +673,72 @@ kind = "must_return"
         .expect("audit.candidate_coverage claim");
     assert_eq!(vac_claim["evaluation"], "NOT_EVALUATED");
 }
+
+#[cfg(feature = "enterprise")]
+#[test]
+fn enterprise_min_cand_coverage_gates_on_exact_bytes_not_rounded_percentage() {
+    setup_api_emu();
+    let fx = setup_fixture("ent-cov-boundary");
+
+    // 20000-byte candidate `.o` with exactly 1 unexecuted byte (19999/20000 = 99.995%, reported
+    // rounded as `coverage_pct = 100.0`):
+    //   lea rax, [rdi + rsi]          (4)
+    //   xchg ax, ax  (66 90)           (2)
+    //   4998 x nop dword [rax + 0]     (4 each, 19992)
+    //   ret                            (1)
+    //   int3  (unexecuted)             (1)
+    let mut code: Vec<u8> = vec![0x48, 0x8d, 0x04, 0x37, 0x66, 0x90];
+    for _ in 0..4998 {
+        code.extend_from_slice(&[0x0f, 0x1f, 0x40, 0x00]);
+    }
+    code.extend_from_slice(&[0xc3, 0xcc]);
+    assert_eq!(code.len(), 20_000);
+    let obj = fx.dir.join("cand_boundary.o");
+    std::fs::write(&obj, build_elf64_rel_obj(62, "bounded_add64", &code)).unwrap();
+    let cand_text = std::fs::read_to_string(&fx.suite_cand_tight).unwrap().replace(
+        &format!("{:?}", fx.dir.join("cand_tight.o")),
+        &format!("{:?}", obj),
+    );
+    let suite_cand = fx.dir.join("suite.cand_boundary.toml");
+    std::fs::write(&suite_cand, cand_text).unwrap();
+
+    let run = |min: &str, store: &str| {
+        let st = fx.dir.join(store);
+        mukoz_run(&[
+            "compare",
+            fx.suite_ref.to_str().unwrap(),
+            suite_cand.to_str().unwrap(),
+            "--min-cand-coverage",
+            min,
+            "--gate",
+            "--store",
+            st.to_str().unwrap(),
+        ])
+    };
+    let claim_eval = |v: &Value| {
+        v["data"]["claims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["property"] == "audit.candidate_coverage")
+            .expect("audit.candidate_coverage claim")["evaluation"]
+            .clone()
+    };
+
+    // 100% minimum: the 1 unexecuted byte must REJECT even though `coverage_pct` reads 100.0.
+    let (v100, code100) = run("100", "st-100");
+    assert_eq!(v100["data"]["coverage"]["candidate"]["total_code_bytes"], 20_000, "{v100:#}");
+    assert_eq!(v100["data"]["coverage"]["candidate"]["executed_bytes"], 19_999, "{v100:#}");
+    assert_eq!(v100["data"]["coverage"]["candidate"]["coverage_pct"], 100.0, "{v100:#}");
+    assert_eq!(code100, 11, "{v100:#}");
+    assert_eq!(v100["data"]["assessment"]["admission"], "REJECT");
+    assert_eq!(claim_eval(&v100), "VIOLATED");
+
+    // 99.99% minimum: 99.995% is enough.
+    let (v9999, code9999) = run("99.99", "st-9999");
+    assert_eq!(code9999, 0, "{v9999:#}");
+    assert_eq!(v9999["data"]["assessment"]["admission"], "ACCEPT_WITHIN_SCOPE");
+    assert_eq!(claim_eval(&v9999), "SATISFIED_IN_SCOPE");
+
+    let _ = std::fs::remove_dir_all(&fx.dir);
+}
