@@ -12,9 +12,10 @@ LicenseRef-CAPHTECH-Enterprise).
 Apache License 2.0 Attribution & Modification Notice (Section 4(b))
 -------------------------------------------------------------------------------
 
-The `.sinc` files under `sleigh/AARCH64/data/languages/` in this directory are
-derivative works modified by CAPH TECH Inc. (2026) from the Ghidra AArch64
-processor specifications (https://github.com/NationalSecurityAgency/ghidra, via
+The `.sinc` files under `sleigh/AARCH64/data/languages/` and
+`sleigh/x86/data/languages/` in this directory are derivative works modified by
+CAPH TECH Inc. (2026) from the Ghidra AArch64 and x86 processor specifications
+(https://github.com/NationalSecurityAgency/ghidra, via
 https://github.com/icicle-emu/ghidra commit 50230050fa58), which are licensed
 under the Apache License, Version 2.0.
 
@@ -39,3 +40,15 @@ Summary of modifications by CAPH TECH Inc. (2026):
   `CMEQ` (register) forms now zero the rest of the vector register, and `CMEQ` (zero)
   is computed per lane (the helper read its constant operand past its end) and
   `CMEQ Dd, Dn, #0` directly (it raised an engine error).
+- `ia.sinc` (`sleigh/x86/data/languages/ia.sinc`): Replaced unimplemented
+  SSE2 / SSSE3 / SSE4.1 / SSE4.2 pcodeop stubs with pure SLEIGH semantics for
+  `PSHUFB` (128-bit XMM and 64-bit MMX, including bit-7 zeroing and aliasing
+  safety), `PSADBW` (128-bit XMM and 64-bit MMX unsigned byte sum of absolute
+  differences with upper-bit zeroing in each 64-bit half), `PADDUSB` / `PSUBUSB`
+  (unsigned byte saturating add/subtract), `PADDSB` / `PSUBSB` (signed byte
+  saturating add/subtract), `PABSB` (signed byte absolute value), `PBLENDVB`
+  (variable byte blend using implicit `XMM0` bit-7 mask), and `CRC32` (8/16/32/64-bit
+  CRC-32C with reflected Castagnoli polynomial `0x82F63B78` and 64-bit upper-half
+  zero-extension), and lowered 128-bit/256-bit `PALIGNR`, `PSRLDQ`, and `PTEST`
+  (`ZF` and `CF` computation with `AF`/`OF`/`PF`/`SF` cleared) to 64-bit p-code
+  operations supported by the interpreter.
