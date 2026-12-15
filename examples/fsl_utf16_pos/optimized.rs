@@ -20,6 +20,15 @@ mod safe_impl {
         u32::from(v.wrapping_mul(0x0101_0101_0101_0101).to_le_bytes()[7])
     }
 
+    /// Exact 16-bit lane horizontal sum of all 8 bytes in `v` (max `8 * 255 = 2040 <= 65535`).
+    /// Prevents `u8` overflow when a 252-word SWAR block holds `>= 256` newlines.
+    #[inline(always)]
+    fn sum_bytes_wide_u64(v: u64) -> u32 {
+        let pairs = (v & 0x00FF_00FF_00FF_00FF).wrapping_add((v >> 8) & 0x00FF_00FF_00FF_00FF);
+        let bytes = pairs.wrapping_mul(0x0001_0001_0001_0001).to_le_bytes();
+        u32::from(u16::from_le_bytes([bytes[6], bytes[7]]))
+    }
+
     /// UTF-16 code units in 8 valid UTF-8 bytes containing no `\n`:
     /// Each non-continuation byte (`(b & 0xC0) != 0x80`) contributes +1, and each
     /// 4-byte supplementary lead (`b >= 0xF0`) contributes +1 extra surrogate unit.
@@ -55,7 +64,7 @@ mod safe_impl {
             for &chunk in rem {
                 acc = acc.wrapping_add(newline_ones_u64(u64::from_le_bytes(chunk)));
             }
-            total = total.wrapping_add(sum_bytes_u64(acc));
+            total = total.wrapping_add(sum_bytes_wide_u64(acc));
         }
         for &byte in head {
             total = total.wrapping_add(u32::from(byte == b'\n'));

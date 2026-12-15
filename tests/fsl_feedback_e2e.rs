@@ -157,7 +157,7 @@ fn fsl_utf16_pos_feedback_equivalence_bug_rejection_and_insn_gate() {
         .find(|c| c["property"] == "equivalence.outputs")
         .expect("equivalence.outputs claim");
     assert_eq!(eq_claim["evaluation"], "SATISFIED_IN_SCOPE");
-    assert_eq!(eq_v["data"]["comparison"]["cases_compared"], 371);
+    assert_eq!(eq_v["data"]["comparison"]["cases_compared"], 373);
     assert_eq!(eq_v["data"]["comparison"]["ref_code_bytes"], 424);
 
     // 3) Baseline Rust `.o` vs optimized safe SWAR Rust `.o` passes `--max-insn-ratio 0.20 --gate`
