@@ -81,7 +81,8 @@ fn compile_rust_obj(dir: &Path, name: &str, src: &str) -> PathBuf {
 fn compile_c_obj(dir: &Path, name: &str, src: &str) -> PathBuf {
     let c = write(dir, &format!("{name}.c"), src);
     let obj = dir.join(format!("{name}.o"));
-    let out = Command::new("gcc").args(["-O3", "-c", "-o"]).arg(&obj).arg(&c).output().expect("run gcc");
+    // These standalone ELF routines have no libc to resolve Ubuntu GCC's __stack_chk_fail.
+    let out = Command::new("gcc").args(["-O3", "-fno-stack-protector", "-c", "-o"]).arg(&obj).arg(&c).output().expect("run gcc");
     assert!(out.status.success(), "gcc failed: {}", String::from_utf8_lossy(&out.stderr));
     obj
 }
