@@ -7,7 +7,7 @@ shares no code with Unicorn or QEMU. `cargo build --release` builds it next to `
 starts it unless `MUKOZ_EMU` names another program (for example `mukoz-emu`, the Unicorn one).
 
 The engine qualification runs against whichever program `mukoz` talks to; its identity
-(`icicle-emu git 3292602fd485 … via mukoz-emu-icicle 0.1.0`) is part of every subject context.
+(`icicle-emu git 3292602fd485 … via mukoz-emu-icicle 0.2.0`) is part of every subject context.
 
 ## License
 

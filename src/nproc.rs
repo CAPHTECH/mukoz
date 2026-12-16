@@ -164,7 +164,7 @@ pub struct ProcRun {
 }
 
 fn blank(stop: Stop) -> Observation {
-    Observation { stop, regs_in: BTreeMap::new(), regs_out: BTreeMap::new(), flags_out: 0, regions_out: BTreeMap::new(), recent: Vec::new(), instructions: 0, visited: Vec::new(), process: None, monitors: BTreeMap::new() }
+    Observation::empty(stop)
 }
 
 fn stream_cap(binding: &Binding, contract: &Contract, which: &str) -> usize {

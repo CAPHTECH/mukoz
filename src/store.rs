@@ -66,12 +66,32 @@ impl Store {
         self.root.join("regressions").join(sanitize(&contract.id)).join(&contract.digest[..16]).join(sanitize(target))
     }
 
-    pub fn add_regression(&self, contract: &Contract, target: &str, case: &Case, source: &str) -> Result<bool> {
+    // Older stores kept the second input only on the source counterexample.
+    fn paired_record(&self, record: &serde_json::Value) -> Option<serde_json::Value> {
+        record.get("paired_case").cloned().or_else(|| {
+            let source = self.get_item(record["source_counterexample"].as_str()?).ok()?;
+            source.get("paired_case").cloned()
+        })
+    }
+
+    pub fn add_regression(&self, contract: &Contract, target: &str, case: &Case, source: &str, paired: Option<&serde_json::Value>) -> Result<bool> {
         let dir = self.regression_dir(contract, target);
         std::fs::create_dir_all(&dir)?;
         let values: serde_json::Map<String, serde_json::Value> = case.values.iter().map(|(k, v)| (k.clone(), v.to_json())).collect();
-        let key = sha256_hex(&serde_json::to_vec(&values)?);
-        let p = dir.join(format!("{}.json", &key[..16]));
+        let base_key = sha256_hex(&serde_json::to_vec(&values)?);
+        let mut p = dir.join(format!("{}.json", &base_key[..16]));
+        if let Some(other) = paired {
+            if p.exists() {
+                let old: serde_json::Value = serde_json::from_slice(&std::fs::read(&p)?)?;
+                if old["filler_seed"] == other["filler_seed"]
+                    && self.paired_record(&old).is_some_and(|alt| alt["values"] == other["values"])
+                {
+                    return Ok(false);
+                }
+            }
+            let key = sha256_hex(&serde_json::to_vec(&(&values, case.filler_seed, &other["values"]))?);
+            p = dir.join(format!("{}.json", &key[..16]));
+        }
         if p.exists() {
             return Ok(false);
         }
@@ -79,7 +99,7 @@ impl Store {
         if existing >= REGRESSION_LIMIT {
             bail!("REGRESSION_LIMIT_EXCEEDED: {existing} regression cases for {} / {target}; prune explicitly", contract.id);
         }
-        let v = serde_json::json!({
+        let mut v = serde_json::json!({
             "contract_id": contract.id,
             "contract_digest": contract.digest,
             "target": target,
@@ -87,6 +107,9 @@ impl Store {
             "filler_seed": format!("0x{:016x}", case.filler_seed),
             "source_counterexample": source,
         });
+        if let Some(other) = paired {
+            v["paired_case"] = other.clone();
+        }
         self.write_atomic(&p, &serde_json::to_vec_pretty(&v)?)?;
         Ok(true)
     }
@@ -118,7 +141,17 @@ impl Store {
                 }
                 let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&f)?)?;
                 match parse_case(contract, &v) {
-                    Some(c) => out.push((f.file_stem().unwrap().to_string_lossy().to_string(), c)),
+                    Some(mut c) => {
+                        let other = if contract.security.paired() { self.paired_record(&v) } else { None };
+                        if let Some(other) = other {
+                            let alt = parse_case(contract, &other).context("invalid paired regression case")?;
+                            if !crate::security::valid_pair(contract, &c, &alt) {
+                                bail!("invalid security pair in {}", f.display());
+                            }
+                            c.paired_values = Some(alt.values);
+                        }
+                        out.push((f.file_stem().unwrap().to_string_lossy().to_string(), c));
+                    }
                     None => na += 1,
                 }
             }
@@ -176,5 +209,5 @@ fn parse_case(contract: &Contract, v: &serde_json::Value) -> Option<Case> {
         return None;
     }
     let seed = u64::from_str_radix(v.get("filler_seed")?.as_str()?.strip_prefix("0x")?, 16).ok()?;
-    Some(Case { id: String::new(), origin: Origin::Regression, values: env, filler_seed: seed })
+    Some(Case { paired_values: None, id: String::new(), origin: Origin::Regression, values: env, filler_seed: seed })
 }

@@ -1,6 +1,6 @@
 [package]
 name = "mukoz-emu-icicle"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 # Default build (`default = []`): no Enterprise code. This crate's code is MIT OR Apache-2.0; the
 # embedded Ghidra SLEIGH specs (sleigh/) are Apache-2.0 only, with portions created by the U.S.

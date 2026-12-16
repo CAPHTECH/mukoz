@@ -77,7 +77,7 @@ fn case(i: usize, a: u64, b: u64) -> Case {
     let mut values = crate::expr::ValEnv::new();
     values.insert("input.a".into(), Value::bv(64, a));
     values.insert("input.b".into(), Value::bv(64, b));
-    Case { id: format!("q{i}"), origin: Origin::Boundary, values, filler_seed: 0x5157_4c49_4659 ^ i as u64 }
+    Case { paired_values: None, id: format!("q{i}"), origin: Origin::Boundary, values, filler_seed: 0x5157_4c49_4659 ^ i as u64 }
 }
 
 /// Compare one observation with the expected values; None when it matches.

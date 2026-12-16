@@ -586,7 +586,7 @@ mod tests {
     #[test]
     fn a_model_the_evaluator_rejects_is_an_encoder_mismatch() {
         let e = expr::parse("(result.a8 + bv8(1)) == bv8(0)").unwrap();
-        let case = Case { id: "bnd-00000".into(), origin: plan::Origin::Boundary, values: ValEnv::new(), filler_seed: 0 };
+        let case = Case { paired_values: None, id: "bnd-00000".into(), origin: plan::Origin::Boundary, values: ValEnv::new(), filler_seed: 0 };
         let ids = ["c/sum".to_string()];
         let (enc, cnf, m) = model(false);
         assert_eq!(check_model(&ids, &[&e], &case, &enc, &cnf, &m), Ok(()));

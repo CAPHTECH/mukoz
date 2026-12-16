@@ -697,7 +697,7 @@ dependencies = [
 
 [[package]]
 name = "mukoz"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "capstone",
@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "mukoz-emu"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "unicorn-engine",
@@ -719,7 +719,7 @@ dependencies = [
 
 [[package]]
 name = "mukoz-emu-icicle"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "icicle-vm",
  "pcode",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "mukoz-kernels"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "object"

@@ -57,9 +57,9 @@ pub fn machine_properties(binding: &Binding, monitors: &[Monitor]) -> Vec<String
     v
 }
 
-/// Properties checked only in the cases that exercise them (boundary monitors).
+/// Properties checked only in the cases that exercise them (boundary monitors, paired secret checks).
 pub fn is_conditional(property: &str) -> bool {
-    property.starts_with("link.")
+    property.starts_with("link.") || crate::security::is_paired_property(property)
 }
 
 pub fn semantic_properties(contract: &Contract) -> Vec<String> {
@@ -342,6 +342,9 @@ pub fn aggregate(properties: &[String], per_case: &[(String, Vec<CaseClaim>)], s
         } else {
             Eval::SatisfiedInScope
         };
+        if crate::security::is_paired_property(p) && s.evaluation == Eval::NotEvaluated && s.cases_not_evaluated == 0 {
+            s.not_evaluated_reasons.insert("NO_SECRET_PAIRS".into(), 1);
+        }
         out.push(s);
     }
     out

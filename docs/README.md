@@ -1,6 +1,6 @@
 # Mukoz specification and design
 
-**Applies to:** Mukoz 0.1.0 (design revision 0.5).
+**Applies to:** Mukoz 0.2.0 (design revision 0.5).
 **Status:** Part of the design is implemented. The "Implementation" and "What was verified"
 sections of each chapter, and [§4.10](04-contract-language.md), state what is implemented.
 `linux-x86_64` meets the acceptance criteria of [§9.8](09-implementation-plan.md) (see

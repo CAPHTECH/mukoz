@@ -720,19 +720,7 @@ pub struct NativeRun {
 }
 
 fn blank(stop: Stop) -> NativeRun {
-    let obs = Observation {
-        stop,
-        regs_in: BTreeMap::new(),
-        regs_out: BTreeMap::new(),
-        flags_out: 0,
-        regions_out: BTreeMap::new(),
-        recent: Vec::new(),
-        instructions: 0,
-        visited: Vec::new(),
-        process: None,
-        monitors: BTreeMap::new(),
-    };
-    NativeRun { obs, applied_isolation: vec![], signal: None }
+    NativeRun { obs: Observation::empty(stop), applied_isolation: vec![], signal: None }
 }
 
 /// Run one routine case natively. `wall_ms` bounds the child's wall time.
@@ -831,6 +819,6 @@ pub fn exec(image: &Image, stack_bytes: u64, rs: RoutineSetup, wall_ms: u64) -> 
             off += r.size as usize;
         }
     }
-    let obs = Observation { stop, regs_in: rs.regs_in, regs_out, flags_out, regions_out, recent: Vec::new(), instructions: 0, visited: Vec::new(), process: None, monitors: BTreeMap::new() };
+    let obs = Observation { regs_in: rs.regs_in, regs_out, flags_out, regions_out, ..Observation::empty(stop) };
     NativeRun { obs, applied_isolation: applied, signal }
 }

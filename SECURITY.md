@@ -21,7 +21,7 @@ artifacts you do not trust.
   decides. Without permission the result is `HOLD` (`NATIVE_NOT_PERMITTED`).
 - Output of the subject (stdout, stderr, files) appears in Mukoz's JSON output as data. Tools
   and agents that read that output should treat those fields as untrusted. Marking them is
-  designed (docs/07 §7.3) but not implemented in 0.1.0.
+  designed (docs/07 §7.3) but not implemented in 0.2.0.
 
 Issues in scope include:
 

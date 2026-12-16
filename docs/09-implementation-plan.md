@@ -225,7 +225,15 @@ These are criteria to be met in the future, not current measured values.
 | 9 | `selfcheck/run.py`: stage 1 (cargo test), stage 2 (static mukoz CLI under native-process, a table of 11 rows), stage 3 (7 kernels functions × 2 ISAs, x86_64 compared with native-routine). Because `independence = self` (there is no previous-version checker), stages 2 and 3 are HOLD `SELF_CHECK_ONLY`, and all claims were satisfied | Passed (HOLD is by design) |
 | 10 | `selfcheck/genloop/2026-10-05/`: a separate agent fixed the 6 defects in todo using only CLI output, going from REJECT to ACCEPT in 8 checks. The number of times a regression case caught a recurrence is 0 (no recurrence happened) | Recorded |
 
-Unverified or not met: continuous execution (CI) is not set up. Runs of stages 2 and 3 with `previous_version` have not been done because no previous-version checker exists (`selfcheck/checkers.toml` is empty). The generation loop test was run once, on one task.
+The generation loop test was run once, on one task.
+
+**0.2.0 update (2026-12-17, Linux x86-64).** GitHub Actions now runs the Tier 1 checks.
+For this release the checker built from v0.1.0 (digest in `selfcheck/checkers.toml`) also
+ran stages 2 and 3 with `independence = previous_version`. The static CLI in
+`selfcheck/stage2/bin/manifest.txt` satisfied the observable claims on all 11 rows.
+Stage 2 remained HOLD because native-process cannot evaluate memory access or forbidden
+effects. Stage 3 accepted the 14 kernel suites and reported the expected unresolved
+dependency for the two copy suites.
 
 ## 9.9 Measurement
 

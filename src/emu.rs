@@ -280,6 +280,13 @@ pub struct ProcOut {
     pub syscall_count: u64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceMode {
+    Off,
+    Hash,
+    Full,
+}
+
 #[derive(Clone, Debug)]
 pub struct Observation {
     pub stop: Stop,
@@ -294,6 +301,41 @@ pub struct Observation {
     pub visited: Vec<(u64, u64)>,
     pub process: Option<ProcOut>,
     pub monitors: BTreeMap<String, MonStats>,
+    pub trace_pc_hash: Option<String>,
+    pub trace_mem_hash: Option<String>,
+    pub trace_pcs: Option<Vec<u64>>,
+    pub trace_mem: Option<Vec<(u64, u64, u8, bool)>>,
+    pub trace_truncated: bool,
+    pub stack_watch_supported: bool,
+    pub stack_written_range: Option<(u64, u64)>,
+    pub stack_after: Option<Vec<u8>>,
+    pub entry_sp: u64,
+}
+
+impl Observation {
+    pub fn empty(stop: Stop) -> Self {
+        Self {
+            stop,
+            regs_in: BTreeMap::new(),
+            regs_out: BTreeMap::new(),
+            flags_out: 0,
+            regions_out: BTreeMap::new(),
+            recent: Vec::new(),
+            instructions: 0,
+            visited: Vec::new(),
+            process: None,
+            monitors: BTreeMap::new(),
+            trace_pc_hash: None,
+            trace_mem_hash: None,
+            trace_pcs: None,
+            trace_mem: None,
+            trace_truncated: false,
+            stack_watch_supported: false,
+            stack_written_range: None,
+            stack_after: None,
+            entry_sp: 0,
+        }
+    }
 }
 
 pub struct PlacedRegion {
@@ -716,18 +758,7 @@ pub struct Executor<'a> {
 }
 
 fn setup_err(e: String) -> Observation {
-    Observation {
-        stop: Stop::SetupError { error: e },
-        regs_in: BTreeMap::new(),
-        regs_out: BTreeMap::new(),
-        flags_out: 0,
-        regions_out: BTreeMap::new(),
-        recent: Vec::new(),
-        instructions: 0,
-        visited: Vec::new(),
-        process: None,
-        monitors: BTreeMap::new(),
-    }
+    Observation::empty(Stop::SetupError { error: e })
 }
 
 fn bytes_of(v: Value) -> Vec<u8> {
@@ -740,6 +771,10 @@ fn bytes_of(v: Value) -> Vec<u8> {
 
 impl Executor<'_> {
     pub fn run(&self, case: &Case) -> Observation {
+        self.run_with_trace(case, TraceMode::Off, false)
+    }
+
+    pub fn run_with_trace(&self, case: &Case, trace_mode: TraceMode, watch_stack: bool) -> Observation {
         let mut g = REMOTE.lock().unwrap_or_else(|p| p.into_inner());
         if g.is_none() {
             match Remote::spawn() {
@@ -748,7 +783,7 @@ impl Executor<'_> {
             }
         }
         let r = g.as_mut().unwrap();
-        let obs = self.run_inner(r, case);
+        let obs = self.run_inner(r, case, trace_mode, watch_stack);
         if let Some(why) = r.broken.clone() {
             // The engine process died or broke the protocol: this case has no observation.
             *g = None;
@@ -767,7 +802,7 @@ impl Executor<'_> {
             .unwrap_or(DEFAULT_STREAM_CAP)
     }
 
-    fn run_inner(&self, r: &mut Remote, case: &Case) -> Result<Observation, String> {
+    fn run_inner(&self, r: &mut Remote, case: &Case, trace_mode: TraceMode, watch_stack: bool) -> Result<Observation, String> {
         let isa = self.binding.target.isa;
         let process = self.binding.target.is_process();
         let info = isa_info(isa);
@@ -1007,6 +1042,14 @@ impl Executor<'_> {
         if apple {
             req["amx"] = json!(true);
         }
+        match trace_mode {
+            TraceMode::Off => {}
+            TraceMode::Hash => req["trace"] = json!("hash"),
+            TraceMode::Full => req["trace"] = json!("full"),
+        }
+        if watch_stack && !process {
+            req["stack_watch"] = json!([stack_lo, entry_sp]);
+        }
         r.send(&req);
 
         // Answer the machine's events until the run ends.
@@ -1169,6 +1212,39 @@ impl Executor<'_> {
         for p in &placed {
             regions_out.insert(p.name.clone(), r.read(p.addr, p.size as usize).unwrap_or_default());
         }
+        let trace_pc_hash = end["trace_pc_hash"].as_str().map(str::to_string);
+        let trace_mem_hash = end["trace_mem_hash"].as_str().map(str::to_string);
+        let trace_pcs = end["trace_pcs"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64()).collect());
+        let trace_mem = end["trace_mem"].as_array().map(|a| {
+            a.iter()
+                .filter_map(|x| {
+                    Some((
+                        x.get(0)?.as_u64()?,
+                        x.get(1)?.as_u64()?,
+                        x.get(2)?.as_u64()? as u8,
+                        x.get(3)?.as_u64()? != 0,
+                    ))
+                })
+                .collect()
+        });
+        let trace_truncated = end["trace_truncated"].as_bool().unwrap_or(false);
+        let (stack_watch_supported, stack_written_range, stack_after) = if watch_stack && !process {
+            match end.get("stack_written") {
+                None => (false, None, None),
+                Some(J::Null) => (true, None, Some(Vec::new())),
+                Some(J::Array(a)) if a.len() == 2 => {
+                    if let (Some(lo), Some(hi)) = (a[0].as_u64(), a[1].as_u64()) {
+                        let bytes = if matches!(stop, Stop::Returned) && hi > lo { r.read(lo, (hi - lo) as usize).ok() } else { None };
+                        (true, Some((lo, hi)), bytes)
+                    } else {
+                        (false, None, None)
+                    }
+                }
+                Some(_) => (false, None, None),
+            }
+        } else {
+            (false, None, None)
+        };
         r.call(&json!({ "op": "done" }));
         let recent = ring.iter().map(|(a, n)| Insn { offset: loc(*a), bytes: image.code_bytes(*a, *n).map(expr::hex).unwrap_or_default() }).collect();
         let process_out = proc_state.as_ref().map(|p| ProcOut {
@@ -1190,6 +1266,15 @@ impl Executor<'_> {
             visited,
             process: process_out,
             monitors: ms.stats,
+            trace_pc_hash,
+            trace_mem_hash,
+            trace_pcs,
+            trace_mem,
+            trace_truncated,
+            stack_watch_supported,
+            stack_written_range,
+            stack_after,
+            entry_sp,
         })
     }
 }

@@ -24,6 +24,7 @@ mod policy;
 mod qualify;
 mod qualify_vectors;
 mod run;
+mod security;
 mod sfi;
 mod show;
 mod silicon_probe;

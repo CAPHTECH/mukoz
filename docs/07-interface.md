@@ -73,7 +73,7 @@ Environment: `mukoz` reads `MUKOZ_EMU` (the emulator program, §7.7), `MUKOZ_SAT
         "contract": "arith.add64",
         "target": "x86_64/raw/sysv-x86_64/none",
         "platforms": [
-          { "executor": "emulated", "host": "linux-x86_64", "engine": "icicle-emu git 3292602fd485 … via mukoz-emu-icicle 0.1.0" }
+          { "executor": "emulated", "host": "linux-x86_64", "engine": "icicle-emu git 3292602fd485 … via mukoz-emu-icicle 0.2.0" }
         ],
         "quantification": "enumerated_cases_not_exhaustive",
         "cases_planned": 4160,

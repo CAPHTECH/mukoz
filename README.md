@@ -29,7 +29,7 @@ satisfied every property within the reported scope. It says nothing about inputs
 scope. Anything Mukoz could not run or observe is `HOLD`, never success.
 
 - [What to use it for](#what-to-use-it-for)
-- [Status](#status-v010)
+- [Status](#status-v020)
 - [How it works](#how-it-works)
 - [Quick start](#quick-start)
 - [Writing a check](#writing-a-check)
@@ -89,6 +89,12 @@ The example works for x86-64 and AArch64 with the emulated executor.
 caller/callee contracts, integer argument extension and permitted system-call effects, with
 positive controls and replayable violations on both ISAs.
 
+Routine contracts also support `[security]` binary hygiene checks (`trace_oblivious`,
+`stack_secret_free`, `stack_zeroed`, with `secret = true` inputs/state; [docs/04 §4.10](docs/04-contract-language.md))
+to catch compiler-introduced secret-dependent branches or pointer selection, secret-indexed lookups
+with identical PC traces, and CWE-14 dead-store-eliminated wipes or red-zone spills in compiled
+`.o` / `.bin` artifacts.
+
 The trials are summarized in [eval/RESULTS.md](eval/RESULTS.md).
 
 It does not fit:
@@ -98,11 +104,13 @@ It does not fit:
   boundary and random cases are unlikely to hit it;
 - floating-point code: floating-point arguments are unsupported, and the contract language has
   no floating-point values yet;
-- timing side channels, such as checking that code runs in constant time;
+- hardware microarchitectural timing side channels, such as variable-latency arithmetic or
+  speculative execution (`security.trace_oblivious` checks ISA-level PC and memory-access trace
+  invariance on enumerated cases, not CPU wall-clock time);
 - whole operating systems, GUI applications, dynamic linkers, language runtimes, or running
   malware ([docs/01 §1.5](docs/01-concept.md)).
 
-## Status: v0.1.0
+## Status: v0.2.0
 
 Mukoz is an experimental project at an early stage. Its interfaces and formats may change, and
 it is not a substitute for review or testing of software you ship.

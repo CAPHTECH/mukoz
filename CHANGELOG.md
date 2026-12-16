@@ -1,9 +1,22 @@
 # Changelog
 
-## Unreleased — 2026-11-29
+## 0.2.0 — 2026-12-17
 
-Binary-native approaches ①–⑩ as revised by the design review (docs/13-design-review.md,
-ADR-26 to ADR-33).
+- `compare` checks output equivalence across artifacts and reports code size and dynamic
+  instruction counts. Use `--max-insn-ratio` for a performance gate. `inspect --disasm`
+  shows instructions, and ELF objects can reference local read-only data.
+- Mukoz Enterprise adds comparative coverage, the `--min-cand-coverage` gate and
+  x86-64 128-bit SIMD and CRC-32C support in the Icicle emulator.
+- `compare` checks both artifacts against the same security pairs. Regression records preserve
+  both inputs and their shared seed. `shrink` and `replay` support paired violations.
+- The optional Unicorn emulator uses the Haswell CPU model on x86-64 so the UTF-16
+  line and column example can run its `POPCNT` and `SHRX` instructions.
+
+- 2026-12-17: `[security]` routine contract hygiene checks (`trace_oblivious`, `stack_secret_free`,
+  `stack_zeroed`) and `secret = true` input/state declarations, backed by optional `trace`
+  (`"hash"` / `"full"`) and `stack_watch` extensions in `mukoz-emu/1` (`mukoz-emu-icicle` and
+  `mukoz-emu`), catching compiler-introduced secret branches/pointer selection, secret-indexed
+  lookups, CWE-14 removed wipes, and stack/red-zone secret spills (`tests/security_hygiene.rs`).
 
 - AArch64 guest layout shifted to ≥ `0x80_0000_0000` with 16 KiB pages for every executor;
   `native-routine` for AArch64 routines on macOS arm64 in a forked child under Seatbelt

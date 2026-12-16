@@ -33,6 +33,123 @@ const EDITION: &str = env!("MUKOZ_EDITION");
 /// The SLEIGH tree under `sleigh/` (or `enterprise/sleigh/`) is modified from upstream, so its digest is part of the identity.
 const ENGINE: &str = concat!("icicle-emu git 3292602fd485 (interpreter, ", env!("MUKOZ_EDITION"), " edition; SLEIGH specs derived from icicle-emu/ghidra 50230050fa58, sleigh tree fnv64 ", env!("SLEIGH_DIGEST"), ")");
 const RING: usize = 64;
+const TRACE_CAP: usize = 65_536;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TraceMode {
+    Off,
+    Hash,
+    Full,
+}
+
+#[derive(Clone)]
+struct Sha256 {
+    state: [u32; 8],
+    len: u64,
+    buf: [u8; 64],
+    buf_len: usize,
+}
+
+impl Sha256 {
+    fn new() -> Self {
+        Self {
+            state: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19],
+            len: 0,
+            buf: [0; 64],
+            buf_len: 0,
+        }
+    }
+    fn compress(&mut self, block: &[u8; 64]) {
+        const K: [u32; 64] = [
+            0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+        ];
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]);
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = self.state;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = h.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = s0.wrapping_add(maj);
+            h = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        let add = [a, b, c, d, e, f, g, h];
+        for i in 0..8 {
+            self.state[i] = self.state[i].wrapping_add(add[i]);
+        }
+    }
+    fn update(&mut self, mut data: &[u8]) {
+        self.len += data.len() as u64;
+        if self.buf_len > 0 {
+            let take = (64 - self.buf_len).min(data.len());
+            self.buf[self.buf_len..self.buf_len + take].copy_from_slice(&data[..take]);
+            self.buf_len += take;
+            data = &data[take..];
+            if self.buf_len == 64 {
+                let block = self.buf;
+                self.compress(&block);
+                self.buf_len = 0;
+            }
+        }
+        while data.len() >= 64 {
+            let block: &[u8; 64] = data[..64].try_into().unwrap();
+            self.compress(block);
+            data = &data[64..];
+        }
+        if !data.is_empty() {
+            self.buf[..data.len()].copy_from_slice(data);
+            self.buf_len = data.len();
+        }
+    }
+    fn finalize_hex(mut self) -> String {
+        let bit_len = self.len.wrapping_mul(8);
+        self.update(&[0x80]);
+        if self.buf_len > 56 {
+            let zeros = [0u8; 64];
+            let pad = 64 - self.buf_len;
+            self.update(&zeros[..pad]);
+        }
+        let pad = 56 - self.buf_len;
+        if pad > 0 {
+            let zeros = [0u8; 56];
+            self.update(&zeros[..pad]);
+        }
+        let mut block = self.buf;
+        block[56..64].copy_from_slice(&bit_len.to_be_bytes());
+        self.compress(&block);
+        let mut out = String::with_capacity(64);
+        for word in self.state {
+            for b in word.to_be_bytes() {
+                use std::fmt::Write;
+                let _ = write!(&mut out, "{b:02x}");
+            }
+        }
+        out
+    }
+}
 /// Exception values marking a stop requested by this program's own hooks, and a jump the client
 /// made during a break event (resumed at the new pc).
 const HALT: u64 = 0x6d75_6b6f_7a00;
@@ -190,6 +307,14 @@ struct State {
     ticks: u64,
     /// The last data access seen: (addr, size, write, pc).
     last_access: Option<(u64, u64, bool, u64)>,
+    trace_mode: TraceMode,
+    pc_hasher: Sha256,
+    mem_hasher: Sha256,
+    trace_pcs: Vec<u64>,
+    trace_mem: Vec<(u64, u64, u8, bool)>,
+    trace_truncated: bool,
+    stack_watch: Option<(u64, u64)>,
+    stack_written: Option<(u64, u64)>,
 }
 
 impl State {
@@ -204,6 +329,37 @@ impl State {
     fn timed_out(&mut self) -> bool {
         self.ticks += 1;
         self.ticks % 256 == 0 && Instant::now() >= self.deadline
+    }
+    fn record_access(&mut self, addr: u64, size: u64, write: bool) {
+        if self.trace_mode != TraceMode::Off {
+            let step = self.count.saturating_sub(1);
+            let sz = size.min(255) as u8;
+            let mut rec = [0u8; 18];
+            rec[0..8].copy_from_slice(&step.to_le_bytes());
+            rec[8..16].copy_from_slice(&addr.to_le_bytes());
+            rec[16] = sz;
+            rec[17] = write as u8;
+            self.mem_hasher.update(&rec);
+            if self.trace_mode == TraceMode::Full {
+                if self.trace_mem.len() < TRACE_CAP {
+                    self.trace_mem.push((step, addr, sz, write));
+                } else {
+                    self.trace_truncated = true;
+                }
+            }
+        }
+        if write {
+            if let Some((wlo, whi)) = self.stack_watch {
+                let lo = addr.max(wlo);
+                let hi = addr.saturating_add(size).min(whi);
+                if lo < hi {
+                    self.stack_written = Some(match self.stack_written {
+                        Some((plo, phi)) => (plo.min(lo), phi.max(hi)),
+                        None => (lo, hi),
+                    });
+                }
+            }
+        }
     }
 }
 
@@ -242,6 +398,16 @@ fn enter(cpu: &mut Cpu, s: &mut State, regs: &Regs, addr: u64, len: u32) -> Ente
         return Enter::Halt;
     }
     s.count += 1;
+    if s.trace_mode != TraceMode::Off {
+        s.pc_hasher.update(&addr.to_le_bytes());
+        if s.trace_mode == TraceMode::Full {
+            if s.trace_pcs.len() < TRACE_CAP {
+                s.trace_pcs.push(addr);
+            } else {
+                s.trace_truncated = true;
+            }
+        }
+    }
     s.visited.insert((addr, len));
     if s.ring.len() == RING {
         s.ring.pop_front();
@@ -322,6 +488,7 @@ impl Amx {
                 let (addr, idx, write) = (v & ((1 << 56) - 1), (v >> 56) as usize, matches!(op, 2 | 3 | 5));
                 let size = if pair { 128 } else { 64 };
                 s.last_access = Some((addr, size, write, pc));
+                s.record_access(addr, size, write);
                 if !allowed_ok(&s.allowed, addr, size, write) {
                     s.set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": size, "pc": pc }));
                     return AmxDone::Stopped;
@@ -644,6 +811,7 @@ fn build(isa: Isa, processors: &std::path::Path, st: &Rc<RefCell<State>>) -> Res
             let (size, write) = (info & 0xffff_ffff, info >> 32 & 1 == 1);
             let mut s = st.borrow_mut();
             s.last_access = Some((addr, size, write, pc));
+            s.record_access(addr, size, write);
             if !allowed_ok(&s.allowed, addr, size, write) {
                 s.set_stop(json!({ "kind": "access", "write": write, "addr": addr, "size": size, "pc": pc }));
                 return halt(cpu);
@@ -749,6 +917,24 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
         Some(Value::Bool(true)) if isa == Isa::Aarch64 => Some(Amx::new()),
         Some(_) => return Err("amx must be a boolean, and true only with isa aarch64".into()),
     };
+    let trace_mode = match spec.get("trace") {
+        None | Some(Value::Null) => TraceMode::Off,
+        Some(Value::String(s)) if s == "hash" => TraceMode::Hash,
+        Some(Value::String(s)) if s == "full" => TraceMode::Full,
+        Some(_) => return Err("trace must be \"hash\" or \"full\"".into()),
+    };
+    let stack_watch = match spec.get("stack_watch") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(a)) if a.len() == 2 => {
+            let lo = a[0].as_u64().ok_or("stack_watch bounds must be unsigned integers")?;
+            let hi = a[1].as_u64().ok_or("stack_watch bounds must be unsigned integers")?;
+            if lo > hi {
+                return Err("stack_watch must satisfy lo <= hi".into());
+            }
+            Some((lo, hi))
+        }
+        Some(_) => return Err("stack_watch must be [lo, hi]".into()),
+    };
     vm.reset();
     for b in vm.breakpoints() {
         vm.remove_breakpoint(b);
@@ -762,6 +948,14 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
         s.lens.clear();
         s.last_access = None;
         s.ticks = 0;
+        s.trace_mode = trace_mode;
+        s.pc_hasher = Sha256::new();
+        s.mem_hasher = Sha256::new();
+        s.trace_pcs.clear();
+        s.trace_mem.clear();
+        s.trace_truncated = false;
+        s.stack_watch = stack_watch;
+        s.stack_written = None;
         s.allowed = ranges(spec, "allowed").iter().map(|r| (r[0], r[1], r[2] != 0, r[3] != 0)).collect();
         s.code = ranges(spec, "code").iter().map(|r| (r[0], r[1])).collect();
         s.breaks = spec["breaks"].as_array().cloned().unwrap_or_default().iter().filter_map(|a| a.as_u64()).collect();
@@ -941,7 +1135,7 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
     let mut s = st.borrow_mut();
     let mut visited: Vec<(u64, u32)> = s.visited.iter().copied().collect();
     visited.sort_unstable();
-    let end = json!({
+    let mut end = json!({
         "event": "end",
         "stop": s.stop,
         "error": error,
@@ -952,6 +1146,21 @@ fn run(m: &mut Machine, st: &Rc<RefCell<State>>, isa: Isa, spec: &Value) -> Resu
         "ring": s.ring.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
         "visited": visited.iter().map(|(a, n)| json!([a, n])).collect::<Vec<_>>(),
     });
+    if s.trace_mode != TraceMode::Off {
+        end["trace_pc_hash"] = json!(s.pc_hasher.clone().finalize_hex());
+        end["trace_mem_hash"] = json!(s.mem_hasher.clone().finalize_hex());
+        if s.trace_mode == TraceMode::Full {
+            end["trace_pcs"] = json!(s.trace_pcs);
+            end["trace_mem"] = json!(s.trace_mem.iter().map(|(st, a, sz, w)| json!([st, a, sz, *w as u8])).collect::<Vec<_>>());
+            end["trace_truncated"] = json!(s.trace_truncated);
+        }
+    }
+    if s.stack_watch.is_some() {
+        end["stack_written"] = match s.stack_written {
+            Some((lo, hi)) => json!([lo, hi]),
+            None => Value::Null,
+        };
+    }
     s.io.send(&end);
     serve(&mut vm.cpu, &mut s, &regs, false);
     Ok(())
@@ -979,6 +1188,14 @@ fn main() {
         deadline: Instant::now(),
         ticks: 0,
         last_access: None,
+        trace_mode: TraceMode::Off,
+        pc_hasher: Sha256::new(),
+        mem_hasher: Sha256::new(),
+        trace_pcs: Vec::new(),
+        trace_mem: Vec::new(),
+        trace_truncated: false,
+        stack_watch: None,
+        stack_written: None,
     }));
     let mut machines: Option<Result<(Machine, Machine), String>> = None;
     loop {
@@ -1006,5 +1223,30 @@ fn main() {
             "quit" => return,
             other => st.borrow_mut().io.send(&json!({ "error": format!("unknown op `{other}`") })),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Sha256;
+
+    fn sha(b: &[u8]) -> String {
+        let mut h = Sha256::new();
+        h.update(b);
+        h.finalize_hex()
+    }
+
+    #[test]
+    fn sha256_nist_vectors() {
+        assert_eq!(sha(b""), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(sha(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(
+            sha(b"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+        );
+        // 55, 56, 64-byte padding boundaries
+        assert_eq!(sha(&[b'a'; 55]), "9f4390f8d30c2dd92ec9f095b65e2b9ae9b0a925a5258e241c9f1e910f734318");
+        assert_eq!(sha(&[b'a'; 56]), "b35439a4ac6f0948b6d6f9e3c6af0f5f590ce20f1bde7090ef7970686ec6738a");
+        assert_eq!(sha(&[b'a'; 64]), "ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");
     }
 }

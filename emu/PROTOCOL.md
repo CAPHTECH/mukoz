@@ -48,6 +48,8 @@ v<n>; writing one half leaves the other unchanged).
 | `frozen` | Registers that must keep these values; a change stops the run. |
 | `breaks` | Addresses at which the emulator reports a `break` event before executing the instruction. |
 | `amx` | Optional, `isa` `aarch64` only. `true` executes Apple AMX words (below); absent or `false`, they are undefined instructions. Any other value, or `true` with `x86_64`, is a `setup_error`. |
+| `trace` | Optional. `"hash"` records SHA-256 digests of the executed PC sequence and memory access sequence; `"full"` additionally returns the bounded sequences (`trace_pcs`, `trace_mem`, `trace_truncated`, capped at 65,536 entries). Absent or `null`: tracing off. |
+| `stack_watch` | Optional `[lo, hi]` (`lo <= hi`). Tracks the bounding box `[written_lo, written_hi]` of data writes overlapping `[lo, hi)`. |
 
 A fresh engine instance is created for every `run`; nothing carries over between runs.
 
@@ -122,6 +124,12 @@ Machine operations ignore `allowed`: they are the client's own accesses.
 | `elapsed_ms` | Wall-clock time of the run. |
 | `ring` | The last 64 instructions executed (address, size), oldest first. |
 | `visited` | Every distinct instruction executed in the run (address, size), sorted. Required: a client may treat an end event without it as a protocol error. |
+| `trace_pc_hash` | Emitted when `trace` is `"hash"` or `"full"`. Lowercase hex SHA-256 over each executed instruction address (`addr` as 8-byte little-endian `u64`). |
+| `trace_mem_hash` | Emitted when `trace` is `"hash"` or `"full"`. Lowercase hex SHA-256 over each data access (`step` as `u64` LE, `addr` as `u64` LE, `size.min(255)` as `u8`, `write` as `u8`; `step = count.saturating_sub(1)`). |
+| `trace_pcs` | Emitted when `trace` is `"full"`. Array of executed instruction addresses, capped at 65,536 entries. |
+| `trace_mem` | Emitted when `trace` is `"full"`. Array of `[step, addr, size, write]` (`write` is `0` or `1`), capped at 65,536 entries. |
+| `trace_truncated` | Emitted when `trace` is `"full"`. `true` if `trace_pcs` or `trace_mem` exceeded 65,536 entries. |
+| `stack_written` | Emitted when `stack_watch` was given. `[lo, hi]` bounding box of writes overlapping `[watch_lo, watch_hi)`, or `null` if none overlapped. |
 
 When `stop` and `error` are both null, the run reached `until`, or the budget or the time limit
 ended it (compare `count` with `insn_limit` and `elapsed_ms` with `timeout_ms`).

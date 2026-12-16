@@ -36,25 +36,49 @@ pub struct VarTable {
     #[serde(rename = "type")]
     pub ty: String,
     pub max_len: Option<u64>,
+    #[serde(default)]
+    pub secret: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct VarType {
     pub ty: Ty,
     pub max_len: u64,
+    pub secret: bool,
 }
 
 impl VarDecl {
     fn resolve(&self, name: &str) -> Result<VarType> {
-        let (t, max_len) = match self {
-            VarDecl::Simple(s) => (s.as_str(), None),
-            VarDecl::Table(t) => (t.ty.as_str(), t.max_len),
+        let (t, max_len, secret) = match self {
+            VarDecl::Simple(s) => (s.as_str(), None, false),
+            VarDecl::Table(t) => (t.ty.as_str(), t.max_len, t.secret),
         };
         let ty = Ty::parse(t).ok_or_else(|| anyhow!("CONTRACT_TYPE_ERROR: `{name}` has unknown type `{t}`"))?;
         if ty == Ty::Bytes && max_len.is_none() {
             bail!("CONTRACT_GAP: bytes variable `{name}` needs max_len");
         }
-        Ok(VarType { ty, max_len: max_len.unwrap_or(0) })
+        Ok(VarType { ty, max_len: max_len.unwrap_or(0), secret })
+    }
+}
+
+#[derive(Deserialize, Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct SecuritySpec {
+    #[serde(default)]
+    pub trace_oblivious: bool,
+    #[serde(default)]
+    pub stack_secret_free: bool,
+    #[serde(default)]
+    pub stack_zeroed: bool,
+}
+
+impl SecuritySpec {
+    pub fn paired(self) -> bool {
+        self.trace_oblivious || self.stack_secret_free
+    }
+
+    pub fn any(self) -> bool {
+        self.paired() || self.stack_zeroed
     }
 }
 
@@ -78,6 +102,8 @@ struct ContractFile {
     ensures: Vec<CondFile>,
     effects: EffectsFile,
     termination: TerminationFile,
+    #[serde(default)]
+    security: Option<SecuritySpec>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -127,6 +153,7 @@ pub struct Contract {
     pub modifies: Vec<String>,
     pub requires: Vec<Cond>,
     pub ensures: Vec<Cond>,
+    pub security: SecuritySpec,
 }
 
 impl Contract {
@@ -198,10 +225,18 @@ impl Contract {
         };
         let requires = conds(f.requires, &pre_env, "requires")?;
         let ensures = conds(f.ensures, &post_env, "ensures")?;
-        if ensures.is_empty() && results.is_empty() && f.modifies.is_empty() {
+        if f.security.is_some() && boundary != Boundary::Routine {
+            bail!("UNSUPPORTED_FEATURE: [security] checks are supported for routine contracts only");
+        }
+        let security = f.security.unwrap_or_default();
+        if ensures.is_empty() && results.is_empty() && f.modifies.is_empty() && !security.any() {
             bail!("CONTRACT_GAP: contract has no ensures, results or modified state");
         }
-        Ok(Contract { id: f.id, digest, boundary, effects: f.effects.allow, inputs, state, results, modifies: f.modifies, requires, ensures })
+        let has_secret = inputs.values().chain(state.values()).any(|v| v.secret);
+        if security.paired() && !has_secret {
+            bail!("CONTRACT_GAP: security.trace_oblivious and security.stack_secret_free require at least one input or state variable with secret = true");
+        }
+        Ok(Contract { id: f.id, digest, boundary, effects: f.effects.allow, inputs, state, results, modifies: f.modifies, requires, ensures, security })
     }
 
     /// Types visible before execution (inputs and before-state).

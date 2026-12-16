@@ -412,13 +412,14 @@ trace_bytes_per_case = 4194304
 When the AI repeats generation and checking, counterexamples are accumulated **bound to the contract and the target, not to the artifact**, so that each round can confirm that a previously found failure has not recurred.
 
 ```text
-.mukoz/regressions/<contract digest>/<target platform>/<case digest>.json
+.mukoz/regressions/<contract id>/<first 16 hex digits of contract digest>/<target platform>/<case digest>.json
 ```
 
-- Stored content: the semantic inputs (`input.*`, `before.*`), the environment response script, the region placement, the initial register values the Binding did not specify, the original counterexample ID, and whether it has been shrunk.
+- The record stores the semantic inputs (`input.*`, `before.*`), the filler seed, the contract ID and digest, the target and the source counterexample ID. The executor uses the seed to reconstruct placement and unspecified registers under the current Suite and Binding.
+- Paired security regressions also store the second input. Both inputs and the shared seed determine the regression key. Older records can recover the pair from the source counterexample when available.
 - If a shrunk counterexample exists, store it; otherwise store the original counterexample. If both exist, store both.
 - In the next `plan` / `check`, regression cases are placed **before** the generated cases, and their case IDs start with `reg-`. Their count is reported separately from the generated cases.
-- A regression case remains usable when the Binding changes, as long as the contract and the target are the same. If the ABI is the same, the initial register values are used as they are. If a Binding change means a regression case cannot be applied (for example, a needed variable is missing), that case is reported as NOT_EVALUATED and not silently dropped.
+- A regression case remains usable when the Binding changes, as long as the contract and the target are the same. The current Binding maps the recorded inputs to the initial registers. Records with incompatible input types count as not applicable.
 - If the contract's digest changes, the old regression set is reported only by count, as **not applicable**. It is not migrated automatically to the new contract (the meaning of the expected values may change).
 - Regression cases are never deleted automatically. If the limit (default 1,024) is exceeded, the plan is rejected (`REGRESSION_LIMIT_EXCEEDED`) and cases are not silently thinned. Cleanup is done explicitly with `mukoz regressions prune`, and the operation is recorded.
 - A regression case passing means "that counterexample has not recurred". It does not mean overall correctness (chapter 06 §6.10).
@@ -433,13 +434,13 @@ When the AI repeats generation and checking, counterexamples are accumulated **b
 | The ensures and frame claims cannot all hold at some planned case (no `result.*` / `after.*` values satisfy them) | `check` does not assert this. At that case no observation makes every ensures and frame claim true, and `check` plans the same case, so no artifact gets ACCEPT_WITHIN_SCOPE from that Suite (REJECT or HOLD). `mukoz consistency` reports it as `CONTRADICTION` with the case, a minimal set of conflicting claims and a checked UNSAT certificate (ADR-35, chapter 07 §7.2); `NO_CONTRADICTION_FOUND` and `UNDECIDED` assert nothing |
 | The variables of the Binding and the Contract do not correspond | `BINDING_MISMATCH` |
 
-## 4.10 Implementation status (Mukoz 0.1.0; the process boundary and module splitting are in chapter 12)
+## 4.10 Implementation status (Mukoz 0.2.0; the process boundary and module splitting are in chapter 12)
 
 **The implemented form of the process boundary (`boundary = "process"`), files, link files, and boundary monitoring is written in chapter 12.**
 
 This chapter is the design, and the implementation is a subset of it. **When they differ, the implementation (the tool's error messages) is correct.** For agents that write contracts, the implemented scope is fixed here.
 
-| Item | Implementation in 0.1.0 |
+| Item | Implementation in 0.2.0 |
 |---|---|
 | Suite `contract` / `binding` | **File paths** (relative to the Suite). Referencing by ID is not implemented |
 | `executors` | `["emulated"]` (default), `["native-routine"]`, `["native-process"]`, `["emulated", "native-routine"]`, `["emulated", "native-process"]` (differential test, claim `differential.emulated_vs_<native>`). Native without Policy permission is NOT_EVALUATED (`NATIVE_NOT_PERMITTED`) and gives HOLD. There is no automatic substitution between Executors |
@@ -458,6 +459,7 @@ This chapter is the design, and the implementation is a subset of it. **When the
 | Expressions | The typed expressions of 4.4. Integer literals state the width explicitly as `bvN(...)` (a bare integer in a contract is `CONTRACT_TYPE_ERROR`). `mukoz expr check` checks syntax only; types are checked when the contract is loaded |
 | Range of `forall` / `count` / `join` | Up to 65,536 per expression. `join i in a..b: <bytes>` concatenates the bodies (the result is up to 1 MiB) |
 | Additional functions | `dec(bv)`: unsigned decimal string (bytes). `u16le` / `u32le` / `u64le(bytes, off)`: little-endian reads (out of range is an evaluation error → INCONCLUSIVE) |
+| `[security]` and `secret = true` | Routine contracts only (emulated executor). `secret = true` on `[inputs.<name>]` / `[state.<name>]` tables marks secret values; `[security]` enables `trace_oblivious`, `stack_secret_free`, and `stack_zeroed` (below) |
 | Process Binding and environment model | Chapter 12 |
 | Suite `[artifact]` load-time checks (2026-11-29) | `max_bytes`, `sfi_profile`, `base`, `slot`, below. Each is checked when the artifact is loaded, before any case runs; a failure is a load error (exit code 2, no admission), like other Artifact checks such as `FORMAT_MISMATCH` (chapter 06 §6.1). They are optional; a Suite without them keeps its digest and its output |
 | Binding `[[patch]]` (2026-11-29) | Per-case instruction-field patching of a raw template, below |
@@ -514,3 +516,26 @@ value = "input.k"                    # expression over the contract's inputs, li
 - `value` is any bitvector expression over `input.*` and `before.*`, as in `[arguments]` (no `addr()`), for example `"input.k & bv64(0xfff)"`.
 - Load-time errors (`BINDING_MISMATCH`): an unknown encoding, a value that is not a bitvector, an entry other than `raw_offset` (ELF and Mach-O file offsets are not mapped), an `aarch64_*` encoding on another ISA or at an offset that is not 4-aligned, a site beyond the file, overlapping patches, a template word of the wrong class (`ADD (immediate)`; `B`, not `BL`; `MOVZ Xd` hw 0 then `MOVK Xd` hw 1, 2, 3), and `native-process` among the Executors. A monitored callee whose Binding has `[[patch]]` gives `MONITOR_UNSUPPORTED`.
 - At run time a value that does not fit gives the setup error `PATCH_OUT_OF_RANGE`.
+
+### Security hygiene checks (`[security]`, routine contracts)
+
+```toml
+# contract.toml
+[inputs]
+cond = { type = "bv64", secret = true }
+src  = { type = "bytes", max_len = 64 }
+
+[security]
+trace_oblivious = true      # ISA-level PC sequence + memory access trace independent of secret inputs
+stack_secret_free = true    # stack writes below entry SP on return must not depend on secret inputs
+stack_zeroed = false        # every stack byte written below entry SP must be 0x00 on return
+```
+
+- `secret = true`: optional boolean on `[inputs.<name>]` or `[state.<name>]` table declarations. `trace_oblivious` and `stack_secret_free` require at least one `secret = true` variable (`CONTRACT_GAP` otherwise); `[security]` on a `process` contract returns `UNSUPPORTED_FEATURE`.
+- **Paired checks (`trace_oblivious`, `stack_secret_free`):** for each base case that satisfies `requires`, Mukoz deterministically mutates the `secret = true` values while keeping non-secret values, secret byte lengths, and `filler_seed` identical, and compares the emulated execution:
+  - `security.trace_oblivious`: requires identical stop kind, SHA-256 of executed PCs (`trace_pc_hash`), and SHA-256 of memory accesses `(step, addr, size, write)` (`trace_mem_hash`). Violations report `SECRET_DEPENDENT_STOP`, `SECRET_DEPENDENT_CONTROL_FLOW` (with `branch_insn`), or `SECRET_DEPENDENT_MEMORY_ACCESS` (with `insn` and diverging addresses). Scope note (`trace_oblivious_isa_level_only`): checks ISA-level instruction and memory-address traces within the finite enumerated suite, not hardware microarchitectural timing (e.g. variable-latency instructions or speculation).
+  - `security.stack_secret_free`: requires every byte written to the stack below `entry_sp` (including the x86-64 red zone) to be identical across secret pairs on return (`SECRET_STACK_RESIDUE` otherwise). Public callee-saved register saves/restores do not trigger false positives.
+- For generated cases Mukoz also tries changing each secret separately, subject to `requires`. A claim counts each base case once. Any violating pair takes precedence over inconclusive or passing pairs. The scope reports the number of evaluated pairs and the number of base cases without a distinct valid partner. With no evaluated pairs the paired claim is `NOT_EVALUATED`.
+- `compare` evaluates both sides on the same pairs from the reference plan. The per-side claims have `reference/` and `candidate/` prefixes. `replay` and regression checks use the recorded pair. `shrink` keeps public inputs equal and secret byte lengths matched, checks both preconditions, and spends two executions per trial including the initial reproduction.
+- **Per-case check (`stack_zeroed`):** requires every byte written below `entry_sp` to be `0x00` on return (`STACK_RESIDUE_NONZERO` otherwise).
+- **Emulated-only:** if the `emulated` executor is absent (e.g. `native-routine`-only), `[security]` claims are `NOT_EVALUATED` (`OUTSIDE_NATIVE_ROUTINE_OBSERVATION`) and admission is `HOLD`.

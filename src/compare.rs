@@ -229,6 +229,7 @@ struct SideRunner<'a> {
     native_timeouts: usize,
     native_process: bool,
     exe: Vec<u8>,
+    security: crate::security::Checks,
     divergent: Vec<(usize, Observation)>,
 }
 
@@ -244,6 +245,7 @@ impl<'a> SideRunner<'a> {
         };
         let mut properties = judge::machine_properties(&l.binding, &l.image.monitors);
         properties.extend(judge::semantic_properties(&l.contract));
+        properties.extend(crate::security::properties(&l.contract));
         let platform = run::platform_for(l, store, policy)?;
         let emulated = platform.executors.iter().any(|e| e == "emulated");
         let differential = emulated && platform.native.is_some();
@@ -267,12 +269,13 @@ impl<'a> SideRunner<'a> {
             native_timeouts: 0,
             native_process,
             exe,
+            security: Default::default(),
             divergent: Vec::new(),
         })
     }
 
-    fn run_case(&mut self, idx: usize, case: &Case) -> (Vec<CaseClaim>, Observation, Option<u64>) {
-        let obs_e = if self.emulated { Some(self.exec.run(case)) } else { None };
+    fn run_case(&mut self, idx: usize, case: &Case, pairs: &[Case]) -> (Vec<CaseClaim>, Observation, Option<u64>) {
+        let obs_e = self.emulated.then(|| crate::security::observe(&self.exec, case, self.l.contract.security));
         let emu_insns = obs_e
             .as_ref()
             .filter(|o| !matches!(o.stop, Stop::SetupError { .. } | Stop::EngineError { .. }))
@@ -315,7 +318,7 @@ impl<'a> SideRunner<'a> {
                     .unwrap_or_default();
                 self.properties
                     .iter()
-                    .filter(|p| !judge::is_conditional(p))
+                    .filter(|p| !judge::is_conditional(p) && p.as_str() != crate::security::PROP_STACK_ZEROED)
                     .map(|p| CaseClaim {
                         property: p.clone(),
                         eval: Eval::NotEvaluated,
@@ -349,21 +352,11 @@ impl<'a> SideRunner<'a> {
                 }
             });
         }
+        self.security.evaluate(self.l, &self.exec, case, obs_e.as_ref(), pairs, &mut claims);
         let obs = match (obs_e, obs_n) {
             (Some(e), _) => e,
             (None, Some(n)) => n,
-            (None, None) => Observation {
-                stop: Stop::SetupError { error: "not executed".into() },
-                regs_in: Default::default(),
-                regs_out: Default::default(),
-                flags_out: 0,
-                regions_out: Default::default(),
-                recent: Vec::new(),
-                instructions: 0,
-                visited: Vec::new(),
-                process: None,
-                monitors: Default::default(),
-            },
+            (None, None) => Observation::empty(Stop::SetupError { error: "not executed".into() }),
         };
         (claims, obs, emu_insns)
     }
@@ -415,7 +408,7 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
             reg_map.entry(id.clone()).or_insert(Case { id, ..c });
         }
     }
-    if cand_l.suite.include_regressions && cand_target != ref_target {
+    if cand_l.suite.include_regressions && (!ref_l.suite.include_regressions || cand_target != ref_target) {
         let (regs, na) = o.store.load_regressions(&cand_l.contract, &cand_target)?;
         if regs.len() > REGRESSION_LIMIT {
             bail!(
@@ -453,8 +446,13 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
     let mut skipped = 0usize;
     let total = generated.cases.len();
     for (i, case) in generated.cases.iter().enumerate() {
-        let (r_claims, r_obs, r_insns) = ref_side.run_case(i, case);
-        let (c_claims, c_obs, c_insns) = cand_side.run_case(i, case);
+        let pairs = if ref_side.emulated || cand_side.emulated {
+            crate::security::pairs(&ref_l.contract, &ref_l.suite, case, i.saturating_sub(generated.stats.regression_cases))
+        } else {
+            Vec::new()
+        };
+        let (r_claims, r_obs, r_insns) = ref_side.run_case(i, case, &pairs);
+        let (c_claims, c_obs, c_insns) = cand_side.run_case(i, case, &pairs);
         let eq_claim = eval_equivalence(&ref_l, &cand_l, case, &r_obs, &c_obs);
 
         let failed = r_claims.iter().any(|c| c.eval == Eval::Violated)
@@ -714,8 +712,8 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
     let mut new_regressions = 0usize;
     let mut regressions_not_stored = 0usize;
 
-    let mut store_reg = |contract: &crate::spec::Contract, target: &str, case: &Case, cx_id: &str| -> Result<()> {
-        match o.store.add_regression(contract, target, case, cx_id) {
+    let mut store_reg = |contract: &crate::spec::Contract, target: &str, case: &Case, cx_id: &str, item: &serde_json::Value| -> Result<()> {
+        match o.store.add_regression(contract, target, case, cx_id, item.get("paired_case")) {
             Ok(true) => new_regressions += 1,
             Ok(false) => {}
             Err(e) if e.to_string().starts_with("REGRESSION_LIMIT_EXCEEDED") => regressions_not_stored += 1,
@@ -820,9 +818,9 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
                     "executor": if cand_side.emulated { "emulated" } else { cand_side.platform.native.as_deref().unwrap_or_default() },
                 });
                 o.store.put_item(&cx_id, &item)?;
-                store_reg(&cand_l.contract, &cand_target, case, &cx_id)?;
+                store_reg(&cand_l.contract, &cand_target, case, &cx_id, &item)?;
                 if ref_target != cand_target {
-                    store_reg(&ref_l.contract, &ref_target, case, &cx_id)?;
+                    store_reg(&ref_l.contract, &ref_target, case, &cx_id, &item)?;
                 }
                 s.counterexamples.push(cx_id);
                 if !findings.iter().any(|f: &serde_json::Value| f["property"] == json!("equivalence.outputs")) {
@@ -855,7 +853,7 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
             let case = &generated.cases[idx];
             let obs = &side_obs[idx];
             let cx_id = format!("cx-{}", &sha256_hex(format!("{run_id}{case_id}{}", s.property).as_bytes())[..12]);
-            let finding = json!({
+            let mut finding = json!({
                 "counterexample_id": cx_id,
                 "property": s.property,
                 "case_id": case_id,
@@ -869,7 +867,7 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
                 "instructions_executed": obs.instructions,
                 "recent_instructions": obs.recent.iter().rev().take(16).rev().collect::<Vec<_>>(),
             });
-            let item = json!({
+            let mut item = json!({
                 "kind": "counterexample",
                 "id": cx_id,
                 "run_id": run_id,
@@ -899,8 +897,9 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
                 "execution_platform": side_platform.json(),
                 "executor": if side_emulated { "emulated" } else { side_platform.native.as_deref().unwrap_or_default() },
             });
+            crate::security::attach_pair(case, c, &mut finding, &mut item);
             o.store.put_item(&cx_id, &item)?;
-            store_reg(&side_l.contract, side_target, case, &cx_id)?;
+            store_reg(&side_l.contract, side_target, case, &cx_id, &item)?;
             s.counterexamples.push(cx_id);
             if !findings.iter().any(|f: &serde_json::Value| f["property"] == json!(s.property)) {
                 findings.push(finding);
@@ -1021,7 +1020,13 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
         None => json!(null),
     };
 
-    let data = json!({
+    if ref_l.contract.security.trace_oblivious {
+        limitations.push("trace_oblivious_isa_level_only".into());
+    }
+    if ref_l.contract.security.stack_secret_free || ref_l.contract.security.stack_zeroed {
+        limitations.push("stack_check_emulated_only".into());
+    }
+    let mut data = json!({
         "run_id": run_id,
         "execution": "completed",
         "assessment": {
@@ -1096,6 +1101,13 @@ pub fn compare(o: &CompareOpts) -> Result<(serde_json::Value, Admission)> {
         "claims": summaries,
         "findings": findings,
     });
+    if ref_l.contract.security.paired() {
+        for (name, side) in [("reference", &ref_side), ("candidate", &cand_side)] {
+            let scope = &mut data["assessment"]["scope"][name];
+            scope["security_pairs_evaluated"] = json!(side.security.evaluated);
+            scope["security_pairs_skipped_no_distinct_secret"] = json!(side.security.skipped);
+        }
+    }
     o.store.put_item(&run_id, &json!({ "kind": "compare", "data": data }))?;
     Ok((data, admission))
 }

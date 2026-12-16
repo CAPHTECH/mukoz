@@ -1,6 +1,6 @@
 [package]
 name = "mukoz-emu"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "GPL-2.0-or-later"
 description = "Machine emulator process for Mukoz's emulated executor: Unicorn behind the mukoz-emu/1 line protocol"
