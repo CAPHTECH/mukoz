@@ -1,34 +1,36 @@
 ---
 name: mukoz
-description: "Verify raw machine-code routines, static ELF/Mach-O executables, and binary patches against TOML contracts using Mukoz. Use when generating, repairing, superoptimizing, SFI-checking, patching, probing, or attesting raw AArch64/x86-64 machine code without trusting an assembler or linker, including Apple AMX (fma32/fma16/mac16/pair loads), Enterprise I8MM (SMMLA/USMMLA/UMMLA), and macOS Seatbelt native-routine cross-checks."
+description: "Use Mukoz to verify, compare, repair or optimize AArch64 and x86-64 artifacts against TOML contracts. Covers raw code, ELF object functions, static ELF/Mach-O binaries, instruction counts, secret-dependent traces, stack residue, SFI, patches, Apple AMX, Enterprise SIMD and native cross-checks."
 ---
 
 # Mukoz Binary Verification & Binary-Native Workflows
 
 Mukoz checks executable artifacts (raw machine-code routines, static ELF/Mach-O binaries, ELF object functions, linked modules) against written TOML contracts and returns machine-readable counterexamples and scope.
 
-## 1. Prerequisites & Core Invariants
+## 1. Prerequisites & Core Invariants (Mukoz 0.2.0)
 
-1. **Build both binaries together** from `mukoz/`:
+1. **Build the CLI and emulator together.** Choose one build from the repository root.
    ```sh
+   # Community
    cargo build --release --locked
-   # For Enterprise features (IEEE-754 builtins incl. f32_to_f16, fold, coverage, and I8MM SMMLA/USMMLA/UMMLA SLEIGH):
+   # Enterprise adds IEEE-754 builtins, fold, coverage, x86-64 SIMD/CRC-32C and AArch64 I8MM
    cargo build --release --locked -p mukoz -p mukoz-emu-icicle --features enterprise
    ```
-   `mukoz` runs `mukoz-emu-icicle` (resolved via `$MUKOZ_EMU`, sibling directory next to the executable, or `PATH`) as an isolated child process. `mukoz` reads `MUKOZ_EMU`, `MUKOZ_SAT_SOLVER`, `MUKOZ_DRAT_CHECKER` (programs of `consistency`) and `MUKOZ_PROBE_DEBUG` only; there is no `MUKOZ_NO_FALLBACK` (unsupported instructions and features always fail closed to `HOLD`).
-2. **Never confuse `ok: true` with passing:**
+   Use the matching CLI and emulator. Run the examples from the repository root with `target/release` on `PATH`. The CLI looks for `mukoz-emu-icicle` beside itself or on `PATH`. Set `MUKOZ_EMU` to select a different worker, such as the optional Unicorn backend built with `cargo build --release --locked -p mukoz-emu`. A separate emulator process provides crash isolation. Treat untrusted artifacts with care. Use `MUKOZ_PROBE_DEBUG` for host probe diagnostics. The CLI has no `MUKOZ_NO_FALLBACK` switch.
+2. **For `check` and `compare`, `ok: true` means the command produced a verdict.**
    - Read `data.assessment.admission`:
      - `ACCEPT_WITHIN_SCOPE`: no property failed on the enumerated scope; still read `scope` and `limitations`.
      - `REJECT`: at least one property was falsified (`data.findings[]`).
      - `HOLD`: inconclusive or blocked (`data.assessment.reasons`); never treat as pass.
    - `release_authorized` is always `false`.
-   - Exit codes: `0` = verdict produced (`--gate` overrides: `0` = `ACCEPT_WITHIN_SCOPE`, `10` = `HOLD`, `11` = `REJECT`), `2` = usage/load/contract error (`ok: false`), `4` = store error.
-3. **Diagnostic vs verdict separation:** Capstone (`--disasm` in `mukoz show`) is diagnostic only and never affects verdicts.
+   - Without `--gate`, all three verdicts exit 0. With `--gate`, expect 0 for acceptance, 10 for HOLD and 11 for REJECT. Preserve stdout on nonzero exits. Usage and load errors exit 2, and opening the store can fail with exit 4. CLI syntax errors may print only to stderr.
+3. **Keep diagnostics separate from verdicts.** Capstone disassembly in `inspect` and `show` helps locate instructions. The executor determines which instructions ran.
+4. **For `consistency`, read `data.verdict`.** With `--gate`, `NO_CONTRADICTION_FOUND` exits 0, `UNDECIDED` exits 10 and `CONTRADICTION` exits 11. This checks contract claims on planned cases. Use `check` to evaluate an artifact. CaDiCaL and xiryu-kernel can be selected with `MUKOZ_SAT_SOLVER` and `MUKOZ_DRAT_CHECKER`.
 
 ## 2. Generate-and-Fix Loop
 
 ```text
-1. Read contract.toml (inputs, state, results, requires, ensures, effects, termination)
+1. Read contract.toml (inputs, state, results, requires, ensures, effects, termination, security)
 2. Generate or repair binary bytes
 3. Iterate fast:  mukoz check <suite.toml> --artifact <file> --fail-fast --store .mukoz
 4. Confirm pass:  mukoz check <suite.toml> --artifact <file> --gate --store .mukoz
@@ -36,20 +38,67 @@ Mukoz checks executable artifacts (raw machine-code routines, static ELF/Mach-O 
    - ACCEPT_WITHIN_SCOPE -> check scope & limitations
    - REJECT -> inspect detail.why_false first, recent_instructions, mukoz show <id>, mukoz replay <id> --artifact <file>
    - HOLD   -> check reasons (BUDGET_EXHAUSTED, UNSUPPORTED_DURING_RUN, VACUOUS_SCOPE, NATIVE_NOT_PERMITTED, ENGINE_NOT_QUALIFIED, LOW_ADMITTED_CASES)
-     UNSUPPORTED_DURING_RUN comes with `UNSUPPORTED_INSTRUCTION at <offset>, word <word>: ...` lines naming each instruction to replace
+     For unsupported instructions look for UNSUPPORTED_INSTRUCTION offsets in reasons. AArch64 may also report the instruction word.
 ```
 
-Keep reusing the same `--store` directory so earlier counterexamples (`reg-...`) run first as regression cases.
+Reuse the same `--store` directory. By default, matching regressions run first. Use `cx-...` counterexample IDs for `show`, `replay` and `shrink`. The `reg-...` IDs identify regression cases.
+
+### Compare a candidate with a reference
+
+Put the reference first. Both suites must have the same contract digest. The reference suite supplies the generation plan, supplemented by enabled regressions from the two targets. Use `--ref-artifact` to override the reference and `--artifact` to override the candidate.
+
+```sh
+ex=examples/fsl_utf16_pos
+mukoz inspect "$ex/optimized.o" --symbol utf16_line_col --disasm
+mukoz compare "$ex/suite.baseline_obj.x86_64.toml" "$ex/suite.optimized_obj.x86_64.toml" \
+  --max-insn-ratio 0.20 --gate --store .mukoz
+```
+
+- Inspect `data.claims[].property` and `evaluation` for `reference/...`, `candidate/...` and `equivalence.outputs`. Equal outputs can coexist with a contract violation on either side. Use the overall admission for the gate.
+- Report `data.comparison.cases_compared`, `code_bytes_delta`, `total_insn_ratio` and `max_case_insn_ratio`. The example caps total candidate instructions at 20% of the reference total. Individual cases can exceed that ratio. These are emulated instruction counts. Missing counts provide no speed estimate.
+- Enterprise supports `--min-cand-coverage <pct>` in (0, 100]. Inspect `audit.candidate_coverage`, `data.coverage` and `data.warnings`. The gate uses exact byte counts. Community rejects this option.
+
+### Check secret-dependent behavior and stack cleanup
+
+For a routine contract, mark secret inputs or initial state in the existing declarations. Merge this fragment into the contract, keeping its functional claims. Use synthetic test values because findings and the evidence store contain both inputs.
+
+```toml
+[inputs]
+cond = { type = "bv64", secret = true }
+
+[security]
+trace_oblivious = true
+stack_secret_free = true
+stack_zeroed = false
+```
+
+- Include `emulated` in the suite. Native-only runs leave these claims `NOT_EVALUATED`. Process contracts reject the entire `[security]` table, even when empty.
+- Both paired checks require a secret. Mukoz tries to vary each secret individually while preserving public values, byte lengths, the filler seed and `requires`. `compare` uses the same pairs on both sides.
+- `trace_oblivious` compares stop kind, executed PCs and memory access traces. Inspect `detail.branch_insn` for control flow or `detail.insn` and `detail.access_a` / `detail.access_b` for memory differences when available. Passing covers only the evaluated ISA traces. Hardware timing and speculation remain outside scope.
+- `stack_secret_free` compares residual bytes written below entry SP, including the x86-64 red zone. Enable `stack_zeroed` separately to require zero in every written byte on return, even for public saves. This single-case check needs no secret.
+- Read `security_pairs_evaluated` and `security_pairs_skipped_no_distinct_secret` under `data.assessment.scope` for `check`, or under its `reference` and `candidate` objects for `compare`. Claims count base cases. A single violating pair fails that case. Zero evaluated pairs leaves paired claims untested.
+
+For a paired violation, take `counterexample_id` from the relevant finding and compare `inputs` with `paired_inputs`. Keep the original artifact available while shrinking.
+
+```text
+mukoz show <cx-id> --disasm --store .mukoz
+mukoz shrink <cx-id> --budget 40 --store .mukoz
+mukoz replay <shrunk-cx-id> --store .mukoz
+mukoz replay <shrunk-cx-id> --artifact <fixed-file> --store .mukoz
+```
+
+Each paired trial costs two executions, including initial reproduction. Take the new ID from `data.counterexample_id` and check `data.property_now` on both replays. Expect `VIOLATED` on the original. A passing replay covers that recorded pair only. Repeat the full gated check or comparison on the fix. See `tests/security_hygiene.rs` for executable examples.
 
 ## 3. CLI Reference
 
 ```text
 mukoz check <suite.toml> [--artifact <file>] [--module <name>=<file>]... [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
+mukoz compare <ref_suite.toml> <cand_suite.toml> [--ref-artifact <file>] [--artifact <file>] [--max-insn-ratio <ratio>] [--min-cand-coverage <pct>] [--fail-fast] [--gate] [--store <dir>] [--policy <policy.toml>]
 mukoz consistency <suite.toml> [--gate] [--store <dir>]
 mukoz show <id> [--page <n>] [--disasm] [--store <dir>]
 mukoz shrink <counterexample-id> [--budget <executions>] [--store <dir>]
 mukoz replay <counterexample-id> [--artifact <file>] [--store <dir>]
-mukoz inspect <file>
+mukoz inspect <file> [--symbol <fn>] [--isa <x86_64|aarch64>] [--disasm]
 mukoz regressions list <suite.toml> [--store <dir>]
 mukoz regressions prune <suite.toml> --case <id> [--store <dir>]
 mukoz platform probe | show [--store <dir>]
