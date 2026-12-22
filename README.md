@@ -42,6 +42,7 @@ scope. Anything Mukoz could not run or observe is `HOLD`, never success.
 - [Testing](#testing)
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
+- [Articles](#articles)
 - [Contributing, security, license](#contributing-security-license)
 
 ## What to use it for
@@ -606,6 +607,21 @@ with `MUKOZ_REQUIRE_SOLVER=1`.
 | 13 | Design review of the binary-native approaches (ADR-26 to ADR-33) |
 
 Each chapter says what is implemented and what is design only.
+
+## Articles
+
+- [We asked AI agents to write machine code directly. Here is what a hidden oracle found.](https://caphtech.github.io/mukoz/2026/10/ai-agents-write-machine-code/)
+  (October 2026): trials of agents writing x86-64 and AArch64 machine code without a compiler,
+  and their limits. Also on [Medium](https://rizumita.medium.com/we-asked-ai-agents-to-write-machine-code-directly-here-is-what-a-hidden-oracle-found-ffd5e585aaba);
+  a [Japanese article](https://zenn.dev/caphtech/articles/mukoz-ai-binary-contract-check) covers
+  the same trials and introduces Mukoz.
+- [We Banned the Compiler and Had an LLM Write Raw Machine Code. It Beat Apple's Own BLAS.](https://rizumita.medium.com/we-banned-the-compiler-and-had-an-llm-write-raw-machine-code-it-beat-apples-own-blas-768d5375b572)
+  (November 2026): kernels checked with Mukoz and plugged into `llama.cpp` CPU inference. The
+  result is for prompt processing in one setup on an Apple M4 Max.
+  [Japanese](https://zenn.dev/caphtech/articles/mukoz-raw-binary-llamacpp-amx)
+- [Kervex: An App That Grows Itself From AI-Written, Verified Machine Code](https://rizumita.medium.com/kervex-an-app-that-grows-itself-from-ai-written-verified-machine-code-3cb08c2119a6)
+  (December 2026): [Kervex](https://github.com/CAPHTECH/kervex) uses Mukoz as the gate for new
+  features. [Japanese](https://zenn.dev/caphtech/articles/kervex-self-growing-machine-code)
 
 ## Contributing, security, license
 
