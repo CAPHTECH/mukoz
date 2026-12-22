@@ -1,0 +1,15 @@
+# The design: c additions of one have been used out of 3. The calls add 1 or 2.
+# `wrapped` is the failure that must not happen: the counter went back past zero.
+mode bmc
+steps 6
+int c 0..3
+var wrapped
+
+init c == 0 and not wrapped
+
+#: x.conformance.role: input
+action add1: c < 3 => next.c == c + 1
+#: x.conformance.role: input
+action add2: c < 2 => next.c == c + 2
+
+invariant not wrapped

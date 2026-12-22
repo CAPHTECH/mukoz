@@ -90,6 +90,10 @@ The example works for x86-64 and AArch64 with the emulated executor.
 caller/callee contracts, integer argument extension and permitted system-call effects, with
 positive controls and replayable violations on both ISAs.
 
+To check sequences of calls against a higher-level model, see the
+[xiryu bridge](examples/xiryu_bridge/README.md): requirements, a design that refines them, and machine
+code that the design drives through `mukoz check`.
+
 Routine contracts also support `[security]` binary hygiene checks (`trace_oblivious`,
 `stack_secret_free`, `stack_zeroed`, with `secret = true` inputs/state; [docs/04 §4.10](docs/04-contract-language.md))
 to catch compiler-introduced secret-dependent branches or pointer selection, secret-indexed lookups

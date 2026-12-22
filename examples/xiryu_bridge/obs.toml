@@ -1,0 +1,7 @@
+# How the design reads the 64-bit counter in memory. The driver starts it at 2^64 - 4,
+# so three additions of one fit. A smaller value means that it wrapped around.
+schema = "xiryu-obs/v1"
+
+[map]
+c = "clamp($.count - 18446744073709551612, 0, 3)"
+wrapped = "$.count < 18446744073709551612"

@@ -1,0 +1,3 @@
+# requirement variable := expression over the design (counter.xry)
+accepting := c < 3
+full := c == 3

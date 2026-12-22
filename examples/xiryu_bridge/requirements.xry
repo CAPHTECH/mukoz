@@ -1,0 +1,15 @@
+# What people agree on: a counter accepts additions until it is full, and full stays full.
+mode bmc
+steps 6
+var accepting
+var full
+
+init accepting and not full
+
+#: Accept an addition and still have room.
+action accept: accepting => next.accepting and not next.full
+#: Accept the last addition.
+action accept_last: accepting => next.full and not next.accepting
+
+#: Never full and accepting at the same time.
+invariant not (full and accepting)

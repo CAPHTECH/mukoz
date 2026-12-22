@@ -1,0 +1,13 @@
+# counter.xry with a design mistake: adding to a full counter starts again from zero.
+mode bmc
+steps 6
+int c 0..3
+var wrapped
+
+init c == 0 and not wrapped
+
+action add1: c < 3 => next.c == c + 1
+action add2: c < 2 => next.c == c + 2
+action wrap: c == 3 => next.c == 0 and next.wrapped
+
+invariant not wrapped

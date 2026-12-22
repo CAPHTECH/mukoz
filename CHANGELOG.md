@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `examples/xiryu_bridge`: a xiryu model drives the `checked_inc` routine through `mukoz check`, on
+  x86-64 and AArch64 (`tests/xiryu_bridge.rs`; the full example needs the `xiryu` CLI).
+
 ## 0.2.0 — 2026-12-17
 
 - `compare` checks output equivalence across artifacts and reports code size and dynamic
